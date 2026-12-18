@@ -27,7 +27,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
         with:
           toolchain: nightly-2026-10-11
-      - run: cargo test --target x86_64-unknown-linux-gnu --lib --tests -- --test-threads=1
+      - name: install gdb
+        run: sudo apt-get update && sudo apt-get install -y gdb
+      - name: build test binaries
+        run: cargo test --target x86_64-unknown-linux-gnu --lib --tests --no-run
+      - name: run threads suite under gdb
+        run: |
+          T=$(find target/x86_64-unknown-linux-gnu/debug/deps -maxdepth 1 -name 'threads-*' -type f -perm -u+x | head -1)
+          echo "binary: $T"
+          gdb -batch -ex 'set pagination off' -ex run -ex 'thread apply all bt 8' --args $T --test-threads=1 2>&1 | tail -120 || true
+      - name: run full suite
+        run: cargo test --target x86_64-unknown-linux-gnu --lib --tests -- --test-threads=1 --nocapture
 
   lint:
     runs-on: ubuntu-latest
