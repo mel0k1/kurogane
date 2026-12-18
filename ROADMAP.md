@@ -23,8 +23,8 @@
 
 Слабые места, найденные при ревизии:
 
-1. errno покрывает 26 кодов из ~133 существующих, нет Display и Error, нет признака ретраибельности.
-2. write и read возвращают частичную запись как есть: на пайпах и сокетах данные теряются. Нет write_all и read_exact, нет ретрая по EINTR.
+1. errno покрывает 26 кодов из ~133 существующих. Display, Error и признак ретраибельности не реализованы.
+2. write и read возвращают частичную запись как есть: на пайпах и сокетах данные теряются. write_all, read_exact и ретрай по EINTR не реализованы.
 3. Нет lseek, dup, dup3, pipe2, pread/pwrite, readv/writev, fcntl. Нет O_CLOEXEC, O_EXCL, O_NONBLOCK, O_DIRECTORY, O_NOFOLLOW.
 4. Нет семейства *at (openat, renameat, unlinkat и прочие), кроме трюка rmdir через UNLINKAT. Нет AT_FDCWD и AT_* флагов.
 5. Нет mmap, munmap, mprotect, brk: библиотека не даёт памяти под арены и аллокаторы.
@@ -35,7 +35,7 @@
 10. Сигналов 12 из 31, нет хелперов над sigset.
 11. Нет epoll, eventfd, signalfd, timerfd, futex, clone и потоков.
 12. Нет форматирования чисел в буфер и парсинга: каждый пользовательский бинарник тащит своё.
-13. Нет inet_pton6/inet_ntop6, нет TCP-fallback в DNS.
+13. inet_pton6/inet_ntop6 и TCP-fallback в DNS пока не реализованы.
 14. Нет своих тестов: покрытие живёт в смоук-тестах userland-приложений Silex.
 
 ## Фаза 1: надёжность и полнота ядра API
