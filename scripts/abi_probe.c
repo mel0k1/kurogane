@@ -7,6 +7,8 @@
 #include <unistd.h>
 #include <errno.h>
 #include <sys/syscall.h>
+#include <sys/epoll.h>
+#include <sys/signalfd.h>
 
 struct ep_event {
     uint32_t events;
