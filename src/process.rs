@@ -11,6 +11,26 @@ pub fn getppid() -> u32 {
     ret as u32
 }
 
+pub fn getuid() -> u32 {
+    let ret = unsafe { sys::syscall0(nr::GETUID) };
+    ret as u32
+}
+
+pub fn geteuid() -> u32 {
+    let ret = unsafe { sys::syscall0(nr::GETEUID) };
+    ret as u32
+}
+
+pub fn getgid() -> u32 {
+    let ret = unsafe { sys::syscall0(nr::GETGID) };
+    ret as u32
+}
+
+pub fn getegid() -> u32 {
+    let ret = unsafe { sys::syscall0(nr::GETEGID) };
+    ret as u32
+}
+
 pub fn reboot(cmd: u32) -> Result<(), Errno> {
     let ret = unsafe { sys::syscall3(nr::REBOOT, 0xfee1dead, 672274793, cmd as usize) };
     sys::cvt(ret).map(|_| ())
@@ -23,7 +43,9 @@ pub fn sethostname(name: &[u8]) -> Result<(), Errno> {
 
 pub fn exit(code: i32) -> ! {
     unsafe { sys::syscall1(nr::EXIT_GROUP, code as usize) };
-    loop {}
+    loop {
+        core::hint::spin_loop();
+    }
 }
 
 pub unsafe fn fork() -> Result<u32, Errno> {
@@ -61,6 +83,39 @@ pub fn wait4(pid: i32, flags: i32) -> Result<(i32, i32), Errno> {
     sys::cvt(ret).map(|r| (r as i32, status))
 }
 
+pub fn wifexited(status: i32) -> bool {
+    status & 0x7f == 0
+}
+
+pub fn wexitstatus(status: i32) -> i32 {
+    (status >> 8) & 0xff
+}
+
+pub fn wifsignaled(status: i32) -> bool {
+    let s = status & 0x7f;
+    s != 0 && s != 0x7f
+}
+
+pub fn wtermsig(status: i32) -> i32 {
+    status & 0x7f
+}
+
+pub fn wifstopped(status: i32) -> bool {
+    status & 0xff == 0x7f
+}
+
+pub fn wstopsig(status: i32) -> i32 {
+    status >> 8
+}
+
+pub fn wifcontinued(status: i32) -> bool {
+    status == 0xffff
+}
+
+pub fn exit_code(status: i32) -> i32 {
+    (status >> 8) & 0xff
+}
+
 pub fn setpgid(pid: i32, pgid: i32) -> Result<(), Errno> {
     let ret = unsafe { sys::syscall2(nr::SETPGID, pid as usize, pgid as usize) };
     sys::cvt(ret).map(|_| ())
@@ -69,10 +124,6 @@ pub fn setpgid(pid: i32, pgid: i32) -> Result<(), Errno> {
 pub fn setsid() -> Result<u32, Errno> {
     let ret = unsafe { sys::syscall0(nr::SETSID) };
     sys::cvt(ret).map(|v| v as u32)
-}
-
-pub fn exit_code(status: i32) -> i32 {
-    (status >> 8) & 0xff
 }
 
 pub fn kill(pid: i32, sig: i32) -> Result<(), Errno> {
