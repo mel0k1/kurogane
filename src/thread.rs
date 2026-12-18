@@ -77,6 +77,16 @@ core::arch::global_asm!(
     "jmp __kurogane_thread_entry",
     "1:",
     "ret",
+    ".globl __kurogane_clone3",
+    "__kurogane_clone3:",
+    "mov rax, 435",
+    "syscall",
+    "test rax, rax",
+    "jnz 5f",
+    "mov rdi, rdx",
+    "jmp __kurogane_thread_entry",
+    "5:",
+    "ret",
 );
 
 unsafe extern "C" {
@@ -89,6 +99,41 @@ unsafe extern "C" {
         tls: usize,
         ctx: usize,
     ) -> isize;
+    fn __kurogane_clone3(args: usize, size: usize, ctx: usize) -> isize;
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CloneArgs {
+    pub flags: u64,
+    pub pidfd: u64,
+    pub child_tid: u64,
+    pub parent_tid: u64,
+    pub exit_signal: u64,
+    pub stack: u64,
+    pub stack_size: u64,
+    pub tls: u64,
+}
+
+impl Default for CloneArgs {
+    fn default() -> CloneArgs {
+        CloneArgs::new()
+    }
+}
+
+impl CloneArgs {
+    pub const fn new() -> CloneArgs {
+        CloneArgs {
+            flags: 0,
+            pidfd: 0,
+            child_tid: 0,
+            parent_tid: 0,
+            exit_signal: 0,
+            stack: 0,
+            stack_size: 0,
+            tls: 0,
+        }
+    }
 }
 
 pub struct LaunchSpec {
@@ -101,6 +146,7 @@ pub struct LaunchSpec {
     owns: u32,
     map_base: usize,
     map_len: usize,
+    via3: bool,
 }
 
 #[repr(C)]
@@ -140,6 +186,37 @@ impl Thread {
                 owns: 1,
                 map_base: base as usize,
                 map_len: total,
+                via3: false,
+            })
+        };
+        match r {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                let _ = mem::munmap(base, total);
+                let _ = mem::munmap(ctx, CTX_PAGE_SIZE);
+                Err(e)
+            }
+        }
+    }
+
+    pub fn spawn3(f: extern "C" fn(usize) -> u32, arg: usize) -> Result<Thread, Errno> {
+        let total = TLS_SIZE + GUARD_SIZE + DEFAULT_STACK_SIZE;
+        let base = mem::anon_mmap(total, mem::PROT_READ | mem::PROT_WRITE)?;
+        let ctx = mem::anon_mmap(CTX_PAGE_SIZE, mem::PROT_READ | mem::PROT_WRITE)?;
+        let r = unsafe {
+            let _ = mem::mprotect(base.add(TLS_SIZE), GUARD_SIZE, mem::PROT_NONE);
+            let stack_base = base.add(TLS_SIZE + GUARD_SIZE);
+            Thread::launch(LaunchSpec {
+                stack_base,
+                len: DEFAULT_STACK_SIZE,
+                tls: base,
+                ctx,
+                f,
+                arg,
+                owns: 1,
+                map_base: base as usize,
+                map_len: total,
+                via3: true,
             })
         };
         match r {
@@ -173,6 +250,7 @@ impl Thread {
                 owns: 0,
                 map_base: stack as usize,
                 map_len: len,
+                via3: false,
             })
         };
         match r {
@@ -195,6 +273,7 @@ impl Thread {
             owns,
             map_base,
             map_len,
+            via3,
         } = spec;
         let ctx = ctx as *mut ThreadCtx;
         unsafe {
@@ -219,7 +298,26 @@ impl Thread {
             } else {
                 0
             };
-            let ret = __kurogane_clone(flags, slot, 0, tid_arg, tls_arg, ctx as usize);
+            let ret = if via3 {
+                let ca = CloneArgs {
+                    flags: flags as u64,
+                    pidfd: 0,
+                    child_tid: tid_arg as u64,
+                    parent_tid: 0,
+                    exit_signal: 0,
+                    stack: slot as u64,
+                    stack_size: (stack_top - slot) as u64,
+                    tls: tls_arg as u64,
+                };
+                let r3 = __kurogane_clone3(&ca as *const CloneArgs as usize, 64, ctx as usize);
+                if r3 == -38 {
+                    __kurogane_clone(flags, slot, 0, tid_arg, tls_arg, ctx as usize)
+                } else {
+                    r3
+                }
+            } else {
+                __kurogane_clone(flags, slot, 0, tid_arg, tls_arg, ctx as usize)
+            };
             if (sys::ERRNO_MAX..0).contains(&ret) {
                 return Err(crate::errno::Errno((-ret) as u32));
             }

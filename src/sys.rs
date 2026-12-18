@@ -106,6 +106,7 @@ pub mod nr {
     pub const PIPE2: usize = 293;
     pub const GETRANDOM: usize = 318;
     pub const CLONE: usize = 56;
+    pub const CLONE3: usize = 435;
     pub const FUTEX: usize = 202;
     pub const SET_TID_ADDRESS: usize = 218;
     pub const GETTID: usize = 186;

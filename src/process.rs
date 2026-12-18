@@ -139,3 +139,76 @@ pub fn tgkill(tgid: i32, tid: i32, sig: i32) -> Result<(), Errno> {
 pub fn signaled(status: i32) -> bool {
     status & 0x7f != 0
 }
+
+pub const SPAWN_MAX_EXTRA: usize = 30;
+pub const SPAWN_EXIT_EXEC_FAIL: i32 = 127;
+
+pub struct Spawn<'a> {
+    pub path: &'a [u8],
+    pub args: &'a [&'a [u8]],
+    pub envs: &'a [&'a [u8]],
+}
+
+fn put_str(scratch: &mut [u8], n: &mut usize, s: &[u8]) -> Result<usize, Errno> {
+    if *n + s.len() + 1 > scratch.len() {
+        return Err(crate::errno::EINVAL);
+    }
+    scratch[*n..*n + s.len()].copy_from_slice(s);
+    scratch[*n + s.len()] = 0;
+    let off = *n;
+    *n += s.len() + 1;
+    Ok(off)
+}
+
+pub fn spawn(spec: &Spawn, scratch: &mut [u8]) -> Result<u32, Errno> {
+    if spec.path.is_empty() {
+        return Err(crate::errno::EINVAL);
+    }
+    if spec.args.len() > SPAWN_MAX_EXTRA || spec.envs.len() > SPAWN_MAX_EXTRA {
+        return Err(crate::errno::EINVAL);
+    }
+    let mut n = 0usize;
+    let path_off = put_str(scratch, &mut n, spec.path)?;
+    let mut arg_off = [0usize; SPAWN_MAX_EXTRA];
+    for (i, a) in spec.args.iter().enumerate() {
+        arg_off[i] = put_str(scratch, &mut n, a)?;
+    }
+    let mut env_off = [0usize; SPAWN_MAX_EXTRA];
+    for (i, e) in spec.envs.iter().enumerate() {
+        env_off[i] = put_str(scratch, &mut n, e)?;
+    }
+    let base = scratch.as_ptr() as usize;
+    let mut argv = [0usize; SPAWN_MAX_EXTRA + 2];
+    argv[0] = base + path_off;
+    for i in 0..spec.args.len() {
+        argv[i + 1] = base + arg_off[i];
+    }
+    argv[spec.args.len() + 1] = 0;
+    let mut envp = [0usize; SPAWN_MAX_EXTRA + 1];
+    for i in 0..spec.envs.len() {
+        envp[i] = base + env_off[i];
+    }
+    envp[spec.envs.len()] = 0;
+    let pid = unsafe { fork()? };
+    if pid == 0 {
+        let path_nul = &scratch[path_off..path_off + spec.path.len() + 1];
+        let argv_ptrs: [*const u8; SPAWN_MAX_EXTRA + 2] =
+            core::array::from_fn(|i| argv[i] as *const u8);
+        let envp_ptrs: [*const u8; SPAWN_MAX_EXTRA + 1] =
+            core::array::from_fn(|i| envp[i] as *const u8);
+        let _ = unsafe {
+            execve(
+                path_nul,
+                &argv_ptrs[..spec.args.len() + 2],
+                &envp_ptrs[..spec.envs.len() + 1],
+            )
+        };
+        exit(SPAWN_EXIT_EXEC_FAIL);
+    }
+    Ok(pid)
+}
+
+pub fn spawn_wait(spec: &Spawn, scratch: &mut [u8]) -> Result<(i32, i32), Errno> {
+    let pid = spawn(spec, scratch)? as i32;
+    wait4(pid, 0)
+}
