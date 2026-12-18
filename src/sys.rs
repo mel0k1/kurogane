@@ -13,19 +13,23 @@ pub mod nr {
     pub const FSTAT: usize = 5;
     pub const LSTAT: usize = 6;
     pub const POLL: usize = 7;
-    pub const IOCTL: usize = 16;
+    pub const LSEEK: usize = 8;
+    pub const MMAP: usize = 9;
+    pub const MPROTECT: usize = 10;
+    pub const MUNMAP: usize = 11;
+    pub const BRK: usize = 12;
     pub const RT_SIGACTION: usize = 13;
     pub const RT_SIGPROCMASK: usize = 14;
-    pub const NANOSLEEP: usize = 35;
-    pub const CLOCK_GETTIME: usize = 228;
-    pub const GETPID: usize = 39;
+    pub const IOCTL: usize = 16;
+    pub const PREAD: usize = 17;
+    pub const PWRITE: usize = 18;
+    pub const READV: usize = 19;
+    pub const WRITEV: usize = 20;
     pub const PIPE: usize = 22;
+    pub const DUP: usize = 32;
     pub const DUP2: usize = 33;
-    pub const FORK: usize = 57;
-    pub const EXECVE: usize = 59;
-    pub const EXIT: usize = 60;
-    pub const WAIT4: usize = 61;
-    pub const KILL: usize = 62;
+    pub const NANOSLEEP: usize = 35;
+    pub const GETPID: usize = 39;
     pub const SOCKET: usize = 41;
     pub const CONNECT: usize = 42;
     pub const ACCEPT: usize = 43;
@@ -41,31 +45,62 @@ pub mod nr {
     pub const SOCKETPAIR: usize = 53;
     pub const SETSOCKOPT: usize = 54;
     pub const GETSOCKOPT: usize = 55;
-    pub const ACCEPT4: usize = 288;
-    pub const CHDIR: usize = 80;
+    pub const FORK: usize = 57;
+    pub const EXECVE: usize = 59;
+    pub const EXIT: usize = 60;
+    pub const WAIT4: usize = 61;
+    pub const KILL: usize = 62;
+    pub const UNAME: usize = 63;
+    pub const FCNTL: usize = 72;
     pub const GETCWD: usize = 79;
-    pub const SETPGID: usize = 109;
-    pub const SETSID: usize = 112;
-    pub const MKDIR: usize = 83;
-    pub const GETPPID: usize = 110;
-    pub const PIVOT_ROOT: usize = 155;
-    pub const CHROOT: usize = 161;
-    pub const MOUNT: usize = 165;
-    pub const UMOUNT2: usize = 166;
-    pub const GETDENTS64: usize = 217;
+    pub const CHDIR: usize = 80;
+    pub const FCHDIR: usize = 81;
     pub const RENAME: usize = 82;
-    pub const UNLINKAT: usize = 84;
-    pub const UNLINK: usize = 87;
+    pub const MKDIR: usize = 83;
+    pub const RMDIR: usize = 84;
     pub const LINK: usize = 86;
+    pub const UNLINK: usize = 87;
     pub const SYMLINK: usize = 88;
     pub const READLINK: usize = 89;
     pub const CHMOD: usize = 90;
-    pub const STATFS: usize = 137;
+    pub const FCHMOD: usize = 91;
+    pub const GETUID: usize = 102;
+    pub const GETGID: usize = 104;
+    pub const GETEUID: usize = 107;
+    pub const GETEGID: usize = 108;
+    pub const GETPPID: usize = 110;
+    pub const SETPGID: usize = 109;
+    pub const SETSID: usize = 112;
+    pub const GETTIMEOFDAY: usize = 96;
+    pub const MSYNC: usize = 26;
+    pub const MADVISE: usize = 28;
+    pub const PIVOT_ROOT: usize = 155;
+    pub const CHROOT: usize = 161;
     pub const SYNC: usize = 162;
-    pub const UTIMES: usize = 235;
+    pub const MOUNT: usize = 165;
+    pub const UMOUNT2: usize = 166;
     pub const REBOOT: usize = 169;
     pub const SETHOSTNAME: usize = 170;
+    pub const STATFS: usize = 137;
+    pub const UTIMES: usize = 235;
+    pub const OPENAT: usize = 257;
+    pub const MKDIRAT: usize = 258;
+    pub const NEWFSTATAT: usize = 262;
+    pub const UNLINKAT: usize = 263;
+    pub const RENAMEAT: usize = 264;
+    pub const LINKAT: usize = 265;
+    pub const SYMLINKAT: usize = 266;
+    pub const READLINKAT: usize = 267;
+    pub const FCHMODAT: usize = 268;
+    pub const FACCESSAT: usize = 269;
+    pub const GETDENTS64: usize = 217;
+    pub const CLOCK_GETTIME: usize = 228;
     pub const EXIT_GROUP: usize = 231;
+    pub const EPOLL_WAIT: usize = 232;
+    pub const ACCEPT4: usize = 288;
+    pub const DUP3: usize = 292;
+    pub const PIPE2: usize = 293;
+    pub const GETRANDOM: usize = 318;
 }
 
 pub const ERRNO_MAX: Raw = -4095;
@@ -176,7 +211,7 @@ pub unsafe fn syscall5(n: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5:
 }
 
 pub fn cvt(ret: Raw) -> Result<usize, Errno> {
-    if ret < 0 && ret >= ERRNO_MAX {
+    if (ERRNO_MAX..0).contains(&ret) {
         Err(Errno((-ret) as u32))
     } else {
         Ok(ret as usize)
@@ -184,7 +219,15 @@ pub fn cvt(ret: Raw) -> Result<usize, Errno> {
 }
 
 #[inline]
-pub unsafe fn syscall6(n: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize) -> Raw {
+pub unsafe fn syscall6(
+    n: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
+) -> Raw {
     let ret: Raw;
     unsafe {
         asm!(
