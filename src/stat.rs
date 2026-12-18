@@ -113,7 +113,12 @@ pub fn fstat(fd: crate::io::Fd) -> Result<Stat, Errno> {
 fn statx_inner(nrstat: usize, path: &[u8], flags: usize) -> Result<Stat, Errno> {
     let mut st = Stat::zeroed();
     let ret = unsafe {
-        sys::syscall3(nrstat, path.as_ptr() as usize, &mut st as *mut Stat as usize, flags)
+        sys::syscall3(
+            nrstat,
+            path.as_ptr() as usize,
+            &mut st as *mut Stat as usize,
+            flags,
+        )
     };
     sys::cvt(ret)?;
     Ok(st)
