@@ -40,20 +40,20 @@
 
 ## Фаза 1: надёжность и полнота ядра API
 
-- [ ] errno: полная таблица Linux-кодов 1..133, Display и core::error::Error, is_retryable для EINTR/EAGAIN
-- [ ] io: write_all, read_exact, retry_on_eintr, lseek, dup, dup3, pipe2, pread, pwrite, readv, writev, fcntl с F_GETFD/F_SETFD/F_GETFL/F_SETFL, константы O_CLOEXEC/O_EXCL/O_NONBLOCK/O_DIRECTORY/O_NOFOLLOW/O_NOCTTY/O_LARGEFILE
-- [ ] fs: openat, unlinkat, renameat, mkdirat, symlinkat, linkat, readlinkat, faccessat, fchmodat, AT_FDCWD и AT_* флаги
-- [ ] time: CLOCK_* константы, gettimeofday, sleep и sleep_ms с ретраем по EINTR и возвратом остатка
-- [ ] mem: mmap, munmap, mprotect, madvise, msync, brk, anon_mmap и anon_mmap_typed поверх MAP_ANONYMOUS
-- [ ] rand: getrandom с GRND_NONBLOCK и GRND_RANDOM
-- [ ] uname: структура UtsBuf и uname
-- [ ] id: getuid, geteuid, getgid, getegid
-- [ ] net: bind_in, connect_in, accept_in над SockaddrIn; bind_un, connect_un над SockaddrUn; so_error, so_type, so_reuseaddr типизированные
-- [ ] env: итераторы argv и envs, счётчики
-- [ ] signal: полный список сигналов 1..31, sigset как битовое множество с add/del/empty
-- [ ] process: хелперы wait-статуса WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WIFSTOPPED, WSTOPSIG
-- [ ] tests: интеграционные тесты на хосте против реального Linux-ядра: файлы, пайпы, fork+execve, wait4, сигналы, mmap, getrandom, uname, getdents64, сокеты loopback, errno
-- [ ] CI: сборка под x86_64-unknown-none, тесты на хосте, clippy, fmt
+- [x] errno: полная таблица Linux-кодов 1..133, Display и core::error::Error, is_retryable для EINTR/EAGAIN
+- [x] io: write_all, read_exact, retry_on_eintr, lseek, dup, dup3, pipe2, pread, pwrite, readv, writev, fcntl с F_GETFD/F_SETFD/F_GETFL/F_SETFL, константы O_CLOEXEC/O_EXCL/O_NONBLOCK/O_DIRECTORY/O_NOFOLLOW/O_NOCTTY/O_LARGEFILE
+- [x] fs: openat, unlinkat, renameat, mkdirat, symlinkat, linkat, readlinkat, faccessat, fchmodat, AT_FDCWD и AT_* флаги
+- [x] time: CLOCK_* константы, gettimeofday, sleep и sleep_ms с ретраем по EINTR и возвратом остатка
+- [x] mem: mmap, munmap, mprotect, madvise, msync, brk, anon_mmap и anon_mmap_typed поверх MAP_ANONYMOUS
+- [x] rand: getrandom с GRND_NONBLOCK и GRND_RANDOM
+- [x] uname: структура UtsBuf и uname
+- [x] id: getuid, geteuid, getgid, getegid
+- [x] net: bind_in, connect_in, accept_in над SockaddrIn; bind_un, connect_un над SockaddrUn; so_error, so_type, so_reuseaddr типизированные
+- [x] env: итераторы argv и envs, счётчики
+- [x] signal: полный список сигналов 1..31, sigset как битовое множество с add/del/empty
+- [x] process: хелперы wait-статуса WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WIFSTOPPED, WSTOPSIG
+- [x] tests: интеграционные тесты на хосте против реального Linux-ядра: файлы, пайпы, fork+execve, wait4, сигналы, mmap, getrandom, uname, getdents64, сокеты loopback, errno
+- [x] CI: сборка под x86_64-unknown-none, тесты на хосте, clippy, fmt
 
 Критерий закрытия: cargo test на чистой машине Ubuntu зелёный без заглушек, cargo build --release --examples собирает бинарники под x86_64-unknown-none.
 
