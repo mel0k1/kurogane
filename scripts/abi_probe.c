@@ -51,6 +51,15 @@ int main() {
     r = timerfd_settime((int)tf, 0, &gits, NULL);
     fprintf(stderr, "timerfd_settime glibc: %d errno=%d\n", (int)r, errno);
 
+    struct k_itimerspec zero = { .sec = 0, .nsec = 0 };
+    errno = 0;
+    r = syscall(254, (long)tf, 0, &zero, NULL);
+    fprintf(stderr, "timerfd_settime disarm: %ld errno=%d\n", r, errno);
+    struct k_itimerspec got;
+    errno = 0;
+    r = syscall(255, (long)tf, &got);
+    fprintf(stderr, "timerfd_gettime: %ld errno=%d\n", r, errno);
+
     sigset_t mask;
     sigemptyset(&mask);
     sigaddset(&mask, SIGUSR2);
