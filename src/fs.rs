@@ -1,9 +1,31 @@
 use crate::errno::Errno;
+use crate::io::Fd;
 use crate::sys::{self, nr};
 
-pub fn mount(src: &[u8], target: &[u8], fstype: &[u8], flags: u64, data: &[u8]) -> Result<(), Errno> {
-    let srcp = if src.is_empty() { 0 } else { src.as_ptr() as usize };
-    let datap = if data.is_empty() { 0 } else { data.as_ptr() as usize };
+pub const AT_FDCWD: i32 = -100;
+pub const AT_SYMLINK_NOFOLLOW: usize = 0x100;
+pub const AT_REMOVEDIR: usize = 0x200;
+pub const AT_EACCESS: usize = 0x200;
+pub const AT_SYMLINK_FOLLOW: usize = 0x400;
+pub const AT_EMPTY_PATH: usize = 0x1000;
+
+pub fn mount(
+    src: &[u8],
+    target: &[u8],
+    fstype: &[u8],
+    flags: u64,
+    data: &[u8],
+) -> Result<(), Errno> {
+    let srcp = if src.is_empty() {
+        0
+    } else {
+        src.as_ptr() as usize
+    };
+    let datap = if data.is_empty() {
+        0
+    } else {
+        data.as_ptr() as usize
+    };
     let ret = unsafe {
         sys::syscall5(
             nr::MOUNT,
@@ -27,6 +49,11 @@ pub fn chdir(path: &[u8]) -> Result<(), Errno> {
     sys::cvt(ret).map(|_| ())
 }
 
+pub fn fchdir(fd: Fd) -> Result<(), Errno> {
+    let ret = unsafe { sys::syscall1(nr::FCHDIR, fd.0 as usize) };
+    sys::cvt(ret).map(|_| ())
+}
+
 pub fn getcwd(buf: &mut [u8]) -> Result<usize, Errno> {
     let ret = unsafe { sys::syscall2(nr::GETCWD, buf.as_mut_ptr() as usize, buf.len()) };
     sys::cvt(ret)
@@ -39,7 +66,11 @@ pub fn mkdir(path: &[u8], mode: u32) -> Result<(), Errno> {
 
 pub fn pivot_root(new_root: &[u8], put_old: &[u8]) -> Result<(), Errno> {
     let ret = unsafe {
-        sys::syscall2(nr::PIVOT_ROOT, new_root.as_ptr() as usize, put_old.as_ptr() as usize)
+        sys::syscall2(
+            nr::PIVOT_ROOT,
+            new_root.as_ptr() as usize,
+            put_old.as_ptr() as usize,
+        )
     };
     sys::cvt(ret).map(|_| ())
 }
@@ -48,8 +79,6 @@ pub fn chroot(path: &[u8]) -> Result<(), Errno> {
     let ret = unsafe { sys::syscall1(nr::CHROOT, path.as_ptr() as usize) };
     sys::cvt(ret).map(|_| ())
 }
-
-pub const AT_REMOVEDIR: usize = 0x200;
 
 pub fn rename(old: &[u8], new: &[u8]) -> Result<(), Errno> {
     let ret = unsafe { sys::syscall2(nr::RENAME, old.as_ptr() as usize, new.as_ptr() as usize) };
@@ -62,7 +91,14 @@ pub fn unlink(path: &[u8]) -> Result<(), Errno> {
 }
 
 pub fn rmdir(path: &[u8]) -> Result<(), Errno> {
-    let ret = unsafe { sys::syscall2(nr::UNLINKAT, path.as_ptr() as usize, AT_REMOVEDIR) };
+    let ret = unsafe {
+        sys::syscall3(
+            nr::UNLINKAT,
+            AT_FDCWD as usize,
+            path.as_ptr() as usize,
+            AT_REMOVEDIR,
+        )
+    };
     sys::cvt(ret).map(|_| ())
 }
 
@@ -78,7 +114,11 @@ pub fn link(old: &[u8], new: &[u8]) -> Result<(), Errno> {
 
 pub fn symlink(target: &[u8], linkpath: &[u8]) -> Result<(), Errno> {
     let ret = unsafe {
-        sys::syscall2(nr::SYMLINK, target.as_ptr() as usize, linkpath.as_ptr() as usize)
+        sys::syscall2(
+            nr::SYMLINK,
+            target.as_ptr() as usize,
+            linkpath.as_ptr() as usize,
+        )
     };
     sys::cvt(ret).map(|_| ())
 }
@@ -97,6 +137,132 @@ pub fn readlink(path: &[u8], buf: &mut [u8]) -> Result<usize, Errno> {
 
 pub fn chmod(path: &[u8], mode: u32) -> Result<(), Errno> {
     let ret = unsafe { sys::syscall2(nr::CHMOD, path.as_ptr() as usize, mode as usize) };
+    sys::cvt(ret).map(|_| ())
+}
+
+pub fn fchmod(fd: Fd, mode: u32) -> Result<(), Errno> {
+    let ret = unsafe { sys::syscall2(nr::FCHMOD, fd.0 as usize, mode as usize) };
+    sys::cvt(ret).map(|_| ())
+}
+
+pub fn openat(dirfd: Fd, path: &[u8], flags: i32, mode: u32) -> Result<Fd, Errno> {
+    let ret = unsafe {
+        sys::syscall4(
+            nr::OPENAT,
+            dirfd.0 as usize,
+            path.as_ptr() as usize,
+            flags as usize,
+            mode as usize,
+        )
+    };
+    sys::cvt(ret).map(|v| Fd(v as i32))
+}
+
+pub fn mkdirat(dirfd: Fd, path: &[u8], mode: u32) -> Result<(), Errno> {
+    let ret = unsafe {
+        sys::syscall3(
+            nr::MKDIRAT,
+            dirfd.0 as usize,
+            path.as_ptr() as usize,
+            mode as usize,
+        )
+    };
+    sys::cvt(ret).map(|_| ())
+}
+
+pub fn unlinkat(dirfd: Fd, path: &[u8], flags: usize) -> Result<(), Errno> {
+    let ret = unsafe {
+        sys::syscall3(
+            nr::UNLINKAT,
+            dirfd.0 as usize,
+            path.as_ptr() as usize,
+            flags,
+        )
+    };
+    sys::cvt(ret).map(|_| ())
+}
+
+pub fn renameat(olddirfd: Fd, old: &[u8], newdirfd: Fd, new: &[u8]) -> Result<(), Errno> {
+    let ret = unsafe {
+        sys::syscall4(
+            nr::RENAMEAT,
+            olddirfd.0 as usize,
+            old.as_ptr() as usize,
+            newdirfd.0 as usize,
+            new.as_ptr() as usize,
+        )
+    };
+    sys::cvt(ret).map(|_| ())
+}
+
+pub fn linkat(
+    olddirfd: Fd,
+    old: &[u8],
+    newdirfd: Fd,
+    new: &[u8],
+    flags: usize,
+) -> Result<(), Errno> {
+    let ret = unsafe {
+        sys::syscall5(
+            nr::LINKAT,
+            olddirfd.0 as usize,
+            old.as_ptr() as usize,
+            newdirfd.0 as usize,
+            new.as_ptr() as usize,
+            flags,
+        )
+    };
+    sys::cvt(ret).map(|_| ())
+}
+
+pub fn symlinkat(target: &[u8], newdirfd: Fd, linkpath: &[u8]) -> Result<(), Errno> {
+    let ret = unsafe {
+        sys::syscall3(
+            nr::SYMLINKAT,
+            target.as_ptr() as usize,
+            newdirfd.0 as usize,
+            linkpath.as_ptr() as usize,
+        )
+    };
+    sys::cvt(ret).map(|_| ())
+}
+
+pub fn readlinkat(dirfd: Fd, path: &[u8], buf: &mut [u8]) -> Result<usize, Errno> {
+    let ret = unsafe {
+        sys::syscall4(
+            nr::READLINKAT,
+            dirfd.0 as usize,
+            path.as_ptr() as usize,
+            buf.as_mut_ptr() as usize,
+            buf.len(),
+        )
+    };
+    sys::cvt(ret)
+}
+
+pub fn fchmodat(dirfd: Fd, path: &[u8], mode: u32, flags: usize) -> Result<(), Errno> {
+    let ret = unsafe {
+        sys::syscall4(
+            nr::FCHMODAT,
+            dirfd.0 as usize,
+            path.as_ptr() as usize,
+            mode as usize,
+            flags,
+        )
+    };
+    sys::cvt(ret).map(|_| ())
+}
+
+pub fn faccessat(dirfd: Fd, path: &[u8], mode: u32, flags: usize) -> Result<(), Errno> {
+    let ret = unsafe {
+        sys::syscall4(
+            nr::FACCESSAT,
+            dirfd.0 as usize,
+            path.as_ptr() as usize,
+            mode as usize,
+            flags,
+        )
+    };
     sys::cvt(ret).map(|_| ())
 }
 
@@ -132,7 +298,13 @@ pub fn statfs(path: &[u8]) -> Result<StatFs, Errno> {
         f_flags: 0,
         f_spare: [0; 4],
     };
-    let ret = unsafe { sys::syscall2(nr::STATFS, path.as_ptr() as usize, &mut sf as *mut StatFs as usize) };
+    let ret = unsafe {
+        sys::syscall2(
+            nr::STATFS,
+            path.as_ptr() as usize,
+            &mut sf as *mut StatFs as usize,
+        )
+    };
     sys::cvt(ret)?;
     Ok(sf)
 }
