@@ -638,3 +638,168 @@ pub fn so_type(fd: Fd) -> Result<i32, Errno> {
 pub fn so_reuseaddr(fd: Fd, on: bool) -> Result<(), Errno> {
     setsockopt_i32(fd, SOL_SOCKET, SO_REUSEADDR, on as i32)
 }
+
+pub fn hex_val(c: u8) -> Option<u16> {
+    match c {
+        b'0'..=b'9' => Some((c - b'0') as u16),
+        b'a'..=b'f' => Some((c - b'a') as u16 + 10),
+        b'A'..=b'F' => Some((c - b'A') as u16 + 10),
+        _ => None,
+    }
+}
+
+fn parse_groups6(side: &[u8], allow_v4: bool, g: &mut [u16; 8], cnt: &mut usize) -> Option<bool> {
+    let mut rest = side;
+    while !rest.is_empty() {
+        if *cnt >= 8 {
+            return None;
+        }
+        let e = rest.iter().position(|&c| c == b':').unwrap_or(rest.len());
+        let grp = &rest[..e];
+        if grp.is_empty() {
+            return None;
+        }
+        if grp.iter().position(|&c| c == b'.').is_some() {
+            if !allow_v4 || *cnt > 6 {
+                return None;
+            }
+            let v = inet_pton4(grp)?;
+            g[*cnt] = (v >> 16) as u16;
+            g[*cnt + 1] = v as u16;
+            *cnt += 2;
+            return Some(true);
+        }
+        if grp.len() > 4 {
+            return None;
+        }
+        let mut val: u16 = 0;
+        for &c in grp {
+            val = (val << 4) | hex_val(c)?;
+        }
+        g[*cnt] = val;
+        *cnt += 1;
+        if e == rest.len() {
+            break;
+        }
+        rest = &rest[e + 1..];
+    }
+    Some(false)
+}
+
+pub fn inet_pton6(src: &[u8]) -> Option<[u8; 16]> {
+    let s = if src.len() >= 3 && src[0] == b'[' && src[src.len() - 1] == b']' {
+        &src[1..src.len() - 1]
+    } else {
+        src
+    };
+    let mut dbl: Option<usize> = None;
+    let mut i = 0usize;
+    while i + 1 < s.len() {
+        if s[i] == b':' && s[i + 1] == b':' {
+            if dbl.is_some() {
+                return None;
+            }
+            dbl = Some(i);
+            i += 1;
+        }
+        i += 1;
+    }
+    let (head, tail) = match dbl {
+        None => (s, &[][..]),
+        Some(p) => (&s[..p], &s[p + 2..]),
+    };
+    let mut g = [0u16; 8];
+    let mut n = 0usize;
+    let hv4 = parse_groups6(head, dbl.is_none(), &mut g, &mut n)?;
+    if hv4 && dbl.is_some() {
+        return None;
+    }
+    if dbl.is_some() {
+        let mut r = [0u16; 8];
+        let mut rn = 0usize;
+        let _rv4 = parse_groups6(tail, true, &mut r, &mut rn)?;
+        if n + rn > 8 {
+            return None;
+        }
+        if n == 0 && rn == 0 && s.len() != 2 {
+            return None;
+        }
+        let base = 8 - rn;
+        g[base..base + rn].copy_from_slice(&r[..rn]);
+    } else if n != 8 {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    for i in 0..8 {
+        out[i * 2..i * 2 + 2].copy_from_slice(&g[i].to_be_bytes());
+    }
+    Some(out)
+}
+
+pub fn inet_ntop6(addr: &[u8; 16], buf: &mut [u8]) -> Option<usize> {
+    let mut g = [0u16; 8];
+    for i in 0..8 {
+        g[i] = u16::from_be_bytes([addr[i * 2], addr[i * 2 + 1]]);
+    }
+    if g[0] == 0 && g[1] == 0 && g[2] == 0 && g[3] == 0 && g[4] == 0 && g[5] == 0xFFFF {
+        if buf.len() < 7 {
+            return None;
+        }
+        buf[..7].copy_from_slice(b"::ffff:");
+        let v4 = ((g[6] as u32) << 16) | g[7] as u32;
+        let l = inet_ntop4(v4, &mut buf[7..])?;
+        return Some(7 + l);
+    }
+    let (mut best_s, mut best_l) = (-1i32, 0i32);
+    let (mut cur_s, mut cur_l) = (-1i32, 0i32);
+    for i in 0..8i32 {
+        if g[i as usize] == 0 {
+            if cur_s < 0 {
+                cur_s = i;
+                cur_l = 1;
+            } else {
+                cur_l += 1;
+            }
+            if cur_l > best_l {
+                best_s = cur_s;
+                best_l = cur_l;
+            }
+        } else {
+            cur_s = -1;
+            cur_l = 0;
+        }
+    }
+    let mut n = 0usize;
+    let mut k = 0usize;
+    let mut after_run = false;
+    while k < 8 {
+        if best_l >= 2 && k as i32 == best_s {
+            if n + 2 > buf.len() {
+                return None;
+            }
+            buf[n] = b':';
+            buf[n + 1] = b':';
+            n += 2;
+            k += best_l as usize;
+            after_run = true;
+            continue;
+        }
+        if k > 0 && !after_run {
+            if n + 1 > buf.len() {
+                return None;
+            }
+            buf[n] = b':';
+            n += 1;
+        }
+        after_run = false;
+        let mut tmp = [0u8; 4];
+        let l = crate::fmt::u64_hex(g[k] as u64, &mut tmp).unwrap_or(0);
+        if n + l > buf.len() {
+            return None;
+        }
+        buf[n..n + l].copy_from_slice(&tmp[..l]);
+        n += l;
+        k += 1;
+    }
+    Some(n)
+}
