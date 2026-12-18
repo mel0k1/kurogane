@@ -190,7 +190,15 @@ pub fn socket(domain: u32, ty: u32, proto: u32) -> Result<Fd, Errno> {
 }
 
 pub fn socketpair(domain: u32, ty: u32, proto: u32, fds: &mut [i32; 2]) -> Result<(), Errno> {
-    let ret = unsafe { sys::syscall4(nr::SOCKETPAIR, domain as usize, ty as usize, proto as usize, fds.as_mut_ptr() as usize) };
+    let ret = unsafe {
+        sys::syscall4(
+            nr::SOCKETPAIR,
+            domain as usize,
+            ty as usize,
+            proto as usize,
+            fds.as_mut_ptr() as usize,
+        )
+    };
     sys::cvt(ret).map(|_| ())
 }
 
@@ -210,7 +218,15 @@ pub fn accept(fd: Fd, addr: *mut Sockaddr, len: *mut u32) -> Result<Fd, Errno> {
 }
 
 pub fn accept4(fd: Fd, addr: *mut Sockaddr, len: *mut u32, flags: u32) -> Result<Fd, Errno> {
-    let ret = unsafe { sys::syscall4(nr::ACCEPT4, fd.0 as usize, addr as usize, len as usize, flags as usize) };
+    let ret = unsafe {
+        sys::syscall4(
+            nr::ACCEPT4,
+            fd.0 as usize,
+            addr as usize,
+            len as usize,
+            flags as usize,
+        )
+    };
     sys::cvt(ret).map(|v| Fd(v as i32))
 }
 
@@ -235,11 +251,27 @@ pub fn send(fd: Fd, buf: &[u8], flags: u32) -> Result<usize, Errno> {
 }
 
 pub fn recv(fd: Fd, buf: &mut [u8], flags: u32) -> Result<usize, Errno> {
-    let ret = unsafe { sys::syscall6(nr::RECVFROM, fd.0 as usize, buf.as_mut_ptr() as usize, buf.len(), flags as usize, 0, 0) };
+    let ret = unsafe {
+        sys::syscall6(
+            nr::RECVFROM,
+            fd.0 as usize,
+            buf.as_mut_ptr() as usize,
+            buf.len(),
+            flags as usize,
+            0,
+            0,
+        )
+    };
     sys::cvt(ret)
 }
 
-pub fn sendto(fd: Fd, buf: &[u8], flags: u32, addr: *const Sockaddr, len: u32) -> Result<usize, Errno> {
+pub fn sendto(
+    fd: Fd,
+    buf: &[u8],
+    flags: u32,
+    addr: *const Sockaddr,
+    len: u32,
+) -> Result<usize, Errno> {
     let ret = unsafe {
         sys::syscall6(
             nr::SENDTO,
@@ -254,7 +286,13 @@ pub fn sendto(fd: Fd, buf: &[u8], flags: u32, addr: *const Sockaddr, len: u32) -
     sys::cvt(ret)
 }
 
-pub fn recvfrom(fd: Fd, buf: &mut [u8], flags: u32, from: *mut Sockaddr, fromlen: *mut u32) -> Result<usize, Errno> {
+pub fn recvfrom(
+    fd: Fd,
+    buf: &mut [u8],
+    flags: u32,
+    from: *mut Sockaddr,
+    fromlen: *mut u32,
+) -> Result<usize, Errno> {
     let ret = unsafe {
         sys::syscall6(
             nr::RECVFROM,
@@ -286,25 +324,53 @@ pub fn getpeername(fd: Fd, addr: *mut Sockaddr, len: *mut u32) -> Result<(), Err
 
 pub fn setsockopt(fd: Fd, level: i32, opt: i32, val: *const u8, len: u32) -> Result<(), Errno> {
     let ret = unsafe {
-        sys::syscall5(nr::SETSOCKOPT, fd.0 as usize, level as usize, opt as usize, val as usize, len as usize)
+        sys::syscall5(
+            nr::SETSOCKOPT,
+            fd.0 as usize,
+            level as usize,
+            opt as usize,
+            val as usize,
+            len as usize,
+        )
     };
     sys::cvt(ret).map(|_| ())
 }
 
 pub fn getsockopt(fd: Fd, level: i32, opt: i32, val: *mut u8, len: *mut u32) -> Result<(), Errno> {
     let ret = unsafe {
-        sys::syscall5(nr::GETSOCKOPT, fd.0 as usize, level as usize, opt as usize, val as usize, len as usize)
+        sys::syscall5(
+            nr::GETSOCKOPT,
+            fd.0 as usize,
+            level as usize,
+            opt as usize,
+            val as usize,
+            len as usize,
+        )
     };
     sys::cvt(ret).map(|_| ())
 }
 
 pub fn sendmsg(fd: Fd, hdr: &Msghdr, flags: u32) -> Result<usize, Errno> {
-    let ret = unsafe { sys::syscall3(nr::SENDMSG, fd.0 as usize, hdr as *const Msghdr as usize, flags as usize) };
+    let ret = unsafe {
+        sys::syscall3(
+            nr::SENDMSG,
+            fd.0 as usize,
+            hdr as *const Msghdr as usize,
+            flags as usize,
+        )
+    };
     sys::cvt(ret)
 }
 
 pub fn recvmsg(fd: Fd, hdr: &mut Msghdr, flags: u32) -> Result<usize, Errno> {
-    let ret = unsafe { sys::syscall3(nr::RECVMSG, fd.0 as usize, hdr as *mut Msghdr as usize, flags as usize) };
+    let ret = unsafe {
+        sys::syscall3(
+            nr::RECVMSG,
+            fd.0 as usize,
+            hdr as *mut Msghdr as usize,
+            flags as usize,
+        )
+    };
     sys::cvt(ret)
 }
 
@@ -362,12 +428,7 @@ pub fn inet_pton4(src: &[u8]) -> Option<u32> {
 }
 
 pub fn inet_ntop4(v: u32, buf: &mut [u8]) -> Option<usize> {
-    let o = [
-        (v >> 24) as u8,
-        (v >> 16) as u8,
-        (v >> 8) as u8,
-        v as u8,
-    ];
+    let o = [(v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8];
     let mut n = 0;
     for (i, &x) in o.iter().enumerate() {
         let mut d = [0u8; 3];
@@ -436,4 +497,144 @@ pub const IP_DROP_MEMBERSHIP: i32 = 36;
 pub struct IpMreq {
     pub mr_multiaddr: u32,
     pub mr_interface: u32,
+}
+
+impl SockaddrUn {
+    pub fn path(&self) -> &[u8] {
+        let n = self.path.iter().position(|&c| c == 0).unwrap_or(108);
+        &self.path[..n]
+    }
+
+    pub const fn socklen(self, path_len: usize) -> u32 {
+        (2 + path_len + 1) as u32
+    }
+}
+
+pub fn bind_in(fd: Fd, addr: &SockaddrIn) -> Result<(), Errno> {
+    bind(
+        fd,
+        addr as *const SockaddrIn as *const Sockaddr,
+        Sockaddr::IN_LEN,
+    )
+}
+
+pub fn connect_in(fd: Fd, addr: &SockaddrIn) -> Result<(), Errno> {
+    connect(
+        fd,
+        addr as *const SockaddrIn as *const Sockaddr,
+        Sockaddr::IN_LEN,
+    )
+}
+
+pub fn accept_in(fd: Fd) -> Result<(Fd, SockaddrIn), Errno> {
+    let mut addr = SockaddrIn::zeroed();
+    let mut len: u32 = Sockaddr::IN_LEN;
+    let ret = unsafe {
+        sys::syscall3(
+            nr::ACCEPT,
+            fd.0 as usize,
+            &mut addr as *mut SockaddrIn as usize,
+            &mut len as *mut u32 as usize,
+        )
+    };
+    sys::cvt(ret).map(|v| (Fd(v as i32), addr))
+}
+
+pub fn accept4_in(fd: Fd, flags: u32) -> Result<(Fd, SockaddrIn), Errno> {
+    let mut addr = SockaddrIn::zeroed();
+    let mut len: u32 = Sockaddr::IN_LEN;
+    let ret = unsafe {
+        sys::syscall4(
+            nr::ACCEPT4,
+            fd.0 as usize,
+            &mut addr as *mut SockaddrIn as usize,
+            &mut len as *mut u32 as usize,
+            flags as usize,
+        )
+    };
+    sys::cvt(ret).map(|v| (Fd(v as i32), addr))
+}
+
+pub fn bind_un(fd: Fd, addr: &SockaddrUn) -> Result<(), Errno> {
+    let len = addr.socklen(addr.path().len());
+    bind(fd, addr as *const SockaddrUn as *const Sockaddr, len)
+}
+
+pub fn connect_un(fd: Fd, addr: &SockaddrUn) -> Result<(), Errno> {
+    let len = addr.socklen(addr.path().len());
+    connect(fd, addr as *const SockaddrUn as *const Sockaddr, len)
+}
+
+pub fn sendto_in(fd: Fd, buf: &[u8], flags: u32, addr: &SockaddrIn) -> Result<usize, Errno> {
+    sendto(
+        fd,
+        buf,
+        flags,
+        addr as *const SockaddrIn as *const Sockaddr,
+        Sockaddr::IN_LEN,
+    )
+}
+
+pub fn recvfrom_in(fd: Fd, buf: &mut [u8], flags: u32) -> Result<(usize, SockaddrIn), Errno> {
+    let mut addr = SockaddrIn::zeroed();
+    let mut len: u32 = Sockaddr::IN_LEN;
+    let n = recvfrom(
+        fd,
+        buf,
+        flags,
+        &mut addr as *mut SockaddrIn as *mut Sockaddr,
+        &mut len,
+    )?;
+    Ok((n, addr))
+}
+
+pub fn getsockname_in(fd: Fd) -> Result<SockaddrIn, Errno> {
+    let mut addr = SockaddrIn::zeroed();
+    let mut len: u32 = Sockaddr::IN_LEN;
+    let ret = unsafe {
+        sys::syscall3(
+            nr::GETSOCKNAME,
+            fd.0 as usize,
+            &mut addr as *mut SockaddrIn as usize,
+            &mut len as *mut u32 as usize,
+        )
+    };
+    sys::cvt(ret).map(|_| addr)
+}
+
+pub fn getpeername_in(fd: Fd) -> Result<SockaddrIn, Errno> {
+    let mut addr = SockaddrIn::zeroed();
+    let mut len: u32 = Sockaddr::IN_LEN;
+    let ret = unsafe {
+        sys::syscall3(
+            nr::GETPEERNAME,
+            fd.0 as usize,
+            &mut addr as *mut SockaddrIn as usize,
+            &mut len as *mut u32 as usize,
+        )
+    };
+    sys::cvt(ret).map(|_| addr)
+}
+
+pub fn setsockopt_i32(fd: Fd, level: i32, opt: i32, val: i32) -> Result<(), Errno> {
+    setsockopt(fd, level, opt, &val as *const i32 as *const u8, 4)
+}
+
+pub fn getsockopt_i32(fd: Fd, level: i32, opt: i32) -> Result<i32, Errno> {
+    let mut v: i32 = 0;
+    let mut len: u32 = 4;
+    getsockopt(fd, level, opt, &mut v as *mut i32 as *mut u8, &mut len)?;
+    Ok(v)
+}
+
+pub fn so_error(fd: Fd) -> Result<i32, Errno> {
+    getsockopt_i32(fd, SOL_SOCKET, SO_ERROR)
+}
+
+pub fn so_type(fd: Fd) -> Result<i32, Errno> {
+    getsockopt_i32(fd, SOL_SOCKET, SO_TYPE)
+}
+
+pub fn so_reuseaddr(fd: Fd, on: bool) -> Result<(), Errno> {
+    setsockopt_i32(fd, SOL_SOCKET, SO_REUSEADDR, on as i32)
 }
