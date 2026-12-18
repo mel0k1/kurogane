@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <sys/syscall.h>
 #include <sys/epoll.h>
+#include <sys/timerfd.h>
 #include <sys/signalfd.h>
 
 struct ep_event {
