@@ -1,0 +1,258 @@
+use crate::errno::Errno;
+use crate::mem;
+use crate::sys::{self, nr};
+use core::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+
+pub const CLONE_VM: usize = 0x00000100;
+pub const CLONE_FS: usize = 0x00000200;
+pub const CLONE_FILES: usize = 0x00000400;
+pub const CLONE_SIGHAND: usize = 0x00000800;
+pub const CLONE_THREAD: usize = 0x00010000;
+pub const CLONE_SYSVSEM: usize = 0x00040000;
+pub const CLONE_SETTLS: usize = 0x00080000;
+pub const CLONE_PARENT_SETTID: usize = 0x00100000;
+pub const CLONE_CHILD_CLEARTID: usize = 0x00200000;
+pub const CLONE_CHILD_SETTID: usize = 0x01000000;
+
+pub const TLS_SIZE: usize = 4096;
+pub const GUARD_SIZE: usize = 4096;
+pub const CTX_PAGE_SIZE: usize = 4096;
+pub const DEFAULT_STACK_SIZE: usize = 65536;
+pub const MIN_STACK_SIZE: usize = 4096;
+
+pub const THREAD_FLAGS: usize = CLONE_VM
+    | CLONE_FS
+    | CLONE_FILES
+    | CLONE_SIGHAND
+    | CLONE_THREAD
+    | CLONE_SYSVSEM
+    | CLONE_CHILD_SETTID
+    | CLONE_CHILD_CLEARTID;
+
+core::arch::global_asm!(
+    ".text",
+    ".globl __kurogane_thread_entry",
+    "__kurogane_thread_entry:",
+    "push rbx",
+    "push r14",
+    "mov rbx, rdi",
+    "movzx r14d, byte ptr [rbx + 28]",
+    "mov rdi, [rbx + 8]",
+    "call qword ptr [rbx]",
+    "mov [rbx + 16], eax",
+    "mov edi, eax",
+    "mov dword ptr [rbx + 20], 1",
+    "lea rdi, [rbx + 20]",
+    "mov esi, 129",
+    "mov edx, 2147483647",
+    "xor r10d, r10d",
+    "xor r8d, r8d",
+    "mov eax, 202",
+    "syscall",
+    "cmp dword ptr [rbx + 48], 0",
+    "je 3f",
+    "mov rdi, [rbx + 32]",
+    "mov rsi, [rbx + 40]",
+    "mov eax, 11",
+    "syscall",
+    "3:",
+    "test r14d, r14d",
+    "jz 4f",
+    "mov rdi, rbx",
+    "mov esi, 4096",
+    "mov eax, 11",
+    "syscall",
+    "4:",
+    "mov eax, 60",
+    "syscall",
+    "ud2",
+    ".globl __kurogane_clone",
+    "__kurogane_clone:",
+    "mov r10, rcx",
+    "mov rax, 56",
+    "syscall",
+    "test rax, rax",
+    "jnz 1f",
+    "mov rdi, r9",
+    "jmp __kurogane_thread_entry",
+    "1:",
+    "ret",
+);
+
+unsafe extern "C" {
+    fn __kurogane_thread_entry(ctx: usize);
+    fn __kurogane_clone(
+        flags: usize,
+        stack: usize,
+        ptid: usize,
+        ctid: usize,
+        tls: usize,
+        ctx: usize,
+    ) -> isize;
+}
+
+pub struct LaunchSpec {
+    stack_base: *mut u8,
+    len: usize,
+    tls: *mut u8,
+    ctx: *mut u8,
+    f: extern "C" fn(usize) -> u32,
+    arg: usize,
+    owns: u32,
+    map_base: usize,
+    map_len: usize,
+}
+
+#[repr(C)]
+pub struct ThreadCtx {
+    pub f: usize,
+    pub arg: usize,
+    pub result: AtomicU32,
+    pub done: AtomicU32,
+    pub tid: AtomicI32,
+    pub detached: u32,
+    pub map_base: usize,
+    pub map_len: usize,
+    pub owns_stack: u32,
+}
+
+pub struct Thread {
+    ctx: *mut ThreadCtx,
+}
+
+unsafe impl Send for Thread {}
+
+impl Thread {
+    pub fn spawn(f: extern "C" fn(usize) -> u32, arg: usize) -> Result<Thread, Errno> {
+        let total = TLS_SIZE + GUARD_SIZE + DEFAULT_STACK_SIZE;
+        let base = mem::anon_mmap(total, mem::PROT_READ | mem::PROT_WRITE)?;
+        let ctx = mem::anon_mmap(CTX_PAGE_SIZE, mem::PROT_READ | mem::PROT_WRITE)?;
+        let r = unsafe {
+            let _ = mem::mprotect(base.add(TLS_SIZE), GUARD_SIZE, mem::PROT_NONE);
+            let stack_base = base.add(TLS_SIZE + GUARD_SIZE);
+            Thread::launch(LaunchSpec {
+                stack_base,
+                len: DEFAULT_STACK_SIZE,
+                tls: base,
+                ctx,
+                f,
+                arg,
+                owns: 1,
+                map_base: base as usize,
+                map_len: total,
+            })
+        };
+        match r {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                let _ = mem::munmap(base, total);
+                let _ = mem::munmap(ctx, CTX_PAGE_SIZE);
+                Err(e)
+            }
+        }
+    }
+
+    pub unsafe fn spawn_with_stack(
+        stack: *mut u8,
+        len: usize,
+        f: extern "C" fn(usize) -> u32,
+        arg: usize,
+    ) -> Result<Thread, Errno> {
+        if len < MIN_STACK_SIZE {
+            return Err(crate::errno::EINVAL);
+        }
+        let ctx = mem::anon_mmap(CTX_PAGE_SIZE, mem::PROT_READ | mem::PROT_WRITE)?;
+        let r = unsafe {
+            Thread::launch(LaunchSpec {
+                stack_base: stack,
+                len,
+                tls: core::ptr::null_mut(),
+                ctx,
+                f,
+                arg,
+                owns: 0,
+                map_base: stack as usize,
+                map_len: len,
+            })
+        };
+        match r {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                let _ = mem::munmap(ctx, CTX_PAGE_SIZE);
+                Err(e)
+            }
+        }
+    }
+
+    unsafe fn launch(spec: LaunchSpec) -> Result<Thread, Errno> {
+        let LaunchSpec {
+            stack_base,
+            len,
+            tls,
+            ctx,
+            f,
+            arg,
+            owns,
+            map_base,
+            map_len,
+        } = spec;
+        let ctx = ctx as *mut ThreadCtx;
+        unsafe {
+            ctx.write(ThreadCtx {
+                f: f as usize,
+                arg,
+                result: AtomicU32::new(0),
+                done: AtomicU32::new(0),
+                tid: AtomicI32::new(0),
+                detached: 0,
+                map_base,
+                map_len,
+                owns_stack: owns,
+            });
+            let tid_arg = &mut (*ctx).tid as *mut AtomicI32 as usize;
+            let stack_top = (stack_base as usize + len) & !15usize;
+            let slot = stack_top - 8;
+            let mut flags = THREAD_FLAGS;
+            let tls_arg = if !tls.is_null() {
+                flags |= CLONE_SETTLS;
+                tls as usize
+            } else {
+                0
+            };
+            let ret = __kurogane_clone(flags, slot, 0, tid_arg, tls_arg, ctx as usize);
+            if (sys::ERRNO_MAX..0).contains(&ret) {
+                return Err(crate::errno::Errno((-ret) as u32));
+            }
+            Ok(Thread { ctx })
+        }
+    }
+
+    pub fn tid(&self) -> i32 {
+        unsafe { (*self.ctx).tid.load(Ordering::Acquire) }
+    }
+
+    pub fn detach(self) {
+        unsafe {
+            (*self.ctx).detached = 1;
+        }
+    }
+
+    pub fn join(self) -> Result<u32, Errno> {
+        let ctx = self.ctx;
+        loop {
+            let d = unsafe { (*ctx).done.load(Ordering::Acquire) };
+            if d == 1 {
+                break;
+            }
+            let _ = crate::futex::wait(unsafe { &(*ctx).done }, d, None);
+        }
+        let result = unsafe { (*ctx).result.load(Ordering::Acquire) };
+        let _ = mem::munmap(ctx as *mut u8, CTX_PAGE_SIZE);
+        Ok(result)
+    }
+}
+
+pub fn gettid() -> i32 {
+    let ret = unsafe { sys::syscall0(nr::GETTID) };
+    ret as i32
+}
