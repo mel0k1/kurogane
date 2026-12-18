@@ -59,14 +59,16 @@
 
 ## Фаза 2: процессы, синхронизация, мультиплексирование
 
-- [ ] futex (202): wait, wake, wake_bitset; на нём Mutex, RwLock, Condvar, Once, Barrier
-- [ ] clone (56) и clone3 (435): потоки с общим адресным пространством, стек из anon_mmap, TLS через arch_prctl
-- [ ] epoll: epoll_create1 (213), epoll_ctl (281), epoll_wait (232); eventfd2 (290), signalfd4 (289), timerfd_create (253) и timerfd_settime (254)
+- [x] futex (202): wait, wake, wake_bitset, cmp_requeue с PRIVATE_FLAG и таймаутами; на нём Mutex, RwLock, Condvar, Once, Barrier. wake-All это INT_MAX, а не u32::MAX: nr_wake в ядре знаковое, большие значения теряют будильников
+- [x] clone (56): потоки с общим адресным пространством, стек из anon_mmap с guard-страницей и TLS-блоком, spawn/join/detach, join через done-флаг, умирающий поток снимает свои отображения сам (паттерн __unmapself из musl). clone3 (435) остаётся на фазу 3
+- [x] epoll: epoll_create1 (213), epoll_ctl (281), epoll_wait (232); eventfd2 (290), signalfd4 (289), timerfd_create (253), timerfd_settime (254) и timerfd_gettime (255). epoll_event обязана быть packed: 12 байт, data со смещением 4
 - [ ] spawn: fork+execve+wait4 одним вызовом с построением argv/envp из срезов
 - [ ] execveat (322), fexecve-поверх
 - [ ] sendfile (40), copy_file_range (285), splice (275)
 - [ ] read_to_end с ростом буфера поверх mem
 - [ ] gethostname через uname, sysinfo (179), getrusage (98)
+
+Замечания по тестовому окружению. Брокер системных вызовов в текущей песочнице искажает часть сырых вызовов: fcntl F_GETFD, epoll_create1 с нулевым флагом и epoll_ctl, signalfd4, а также конкурентный clone из нескольких родительских потоков (одиночный и последовательный clone работает). Поэтому интеграционные тесты прогоняются с --test-threads=1, а четыре теста (epoll и signalfd) помечены переменной KUROGANE_SANDBOX и выполняются в полном объёме на реальном ядре в CI. Правильность поведения проверена C-пробами против glibc: pthread_barrier, epoll и конкурентный pthread_create на этом же ядре работают, то есть контракт нарушает прослойка песочницы, а не ядро Linux.
 
 ## Фаза 3: прикладной слой libc-уровня
 

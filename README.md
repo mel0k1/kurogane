@@ -36,6 +36,13 @@
 | `env` | разбор argc/argv/envp со стека процесса, итераторы, getenv |
 | `net` | сокеты: полный API, poll, SockaddrIn/In6/Un, inet_pton4/inet_ntop4, typed-хелперы bind_in/connect_in и прочие |
 | `dns` | резолвер A/AAAA: сборка запроса, разбор ответа, негативные ответы по RFC 2308, nameservers из /etc/resolv.conf и /proc/net/pnp |
+| `futex` | FUTEX_WAIT, FUTEX_WAKE, WAIT_BITSET, WAKE_BITSET, CMP_REQUEUE с PRIVATE_FLAG, таймауты |
+| `sync` | Mutex с MutexGuard, Condvar с wait_timeout, RwLock с ReadGuard/WriteGuard, Once, Barrier |
+| `thread` | потоки через clone: spawn, spawn_with_stack, join, detach, стек с guard-страницей и TLS-блоком, gettid |
+| `epoll` | create1, ctl, wait, Event с user-data |
+| `eventfd` | eventfd2, чтение и запись счётчика |
+| `timerfd` | create, settime, gettime, Itimerspec |
+| `signalfd` | signalfd4, SigInfo с номером сигнала и отправителем |
 
 ## Использование
 
@@ -95,12 +102,42 @@ let n = io::read_exact(fd, &mut buf)?;
 io::close(fd)?;
 ```
 
+Потоки и синхронизация: общий счётчик под Mutex, четыре потока, join:
+
+```rust
+use core::sync::atomic::Ordering;
+use kurogane::sync::Mutex;
+use kurogane::thread::Thread;
+
+static COUNTER: Mutex<u64> = Mutex::new(0);
+
+extern "C" fn worker(_: usize) -> u32 {
+    for _ in 0..1000 {
+        *COUNTER.lock() += 1;
+    }
+    0
+}
+
+let mut threads = [
+    Thread::spawn(worker, 0)?,
+    Thread::spawn(worker, 0)?,
+    Thread::spawn(worker, 0)?,
+    Thread::spawn(worker, 0)?,
+];
+for t in threads {
+    t.join()?;
+}
+assert_eq!(*COUNTER.lock(), 4000);
+```
+
+Каждый поток получает стек 64 KiB из anon_mmap с guard-страницей и отдельный TLS-блок; адресное пространство, файловые дескрипторы и обработчики сигналов общие. Завершение потока снимает его отображения само, join ждёт результата через futex.
+
 Таймер, сигнал, работа с памятью:
 
 ```rust
 use kurogane::{mem, time};
 
-let page = mem::anon_mmap(4096, mem::Prot::READ | mem::Prot::WRITE)?;
+let page = mem::anon_mmap(4096, mem::PROT_READ | mem::PROT_WRITE)?;
 let _ = time::sleep(&time::Timespec::from_millis(50));
 ```
 
@@ -127,7 +164,7 @@ cargo test --target x86_64-unknown-linux-gnu
 
 ## Состояние и планы
 
-Текущая версия 0.2.0. Что уже покрыто и куда библиотека растёт, описано в [ROADMAP.md](ROADMAP.md): надёжность и полнота ядра API, futex и потоки, epoll и eventfd, прикладной слой libc-уровня, порт aarch64. До 1.0 API меняется только в сторону добавления.
+Текущая версия 0.3.0. Что уже покрыто и куда библиотека растёт, описано в [ROADMAP.md](ROADMAP.md): надёжность и полнота ядра API, futex и потоки, epoll и eventfd, прикладной слой libc-уровня, порт aarch64. До 1.0 API меняется только в сторону добавления.
 
 ## Связь с Silex
 
