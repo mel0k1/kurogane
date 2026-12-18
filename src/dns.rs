@@ -1,18 +1,31 @@
-use crate::io::{self};
+use crate::io::{self, Fd};
 use crate::net::{self, PollFd, Sockaddr, SockaddrIn};
+use crate::sync::Mutex;
+use crate::time;
 
 const DNS_PORT: u16 = 53;
 const QUERY_TIMEOUT_MS: i32 = 2000;
+const TCP_TIMEOUT_MS: i32 = 3000;
+const EDNS0_UDP_SIZE: u16 = 1232;
+const DNS_MAX_TCP: usize = 2048;
 
 pub const TYPE_A: u16 = 1;
 pub const TYPE_AAAA: u16 = 28;
+pub const TYPE_OPT: u16 = 41;
 
 pub const NEG_TTL_DEFAULT: u32 = 60;
+pub const TTL_MAX_SEC: u32 = 604800;
 
 pub enum Resp {
     Pos([u8; 16], u32),
     Neg(u8, u32),
     NoResp,
+}
+
+pub enum Cached {
+    V4(u32, u32),
+    V6([u8; 16], u32),
+    Neg(u8, u32),
 }
 
 fn trim(s: &[u8]) -> &[u8] {
@@ -88,15 +101,25 @@ pub fn pnp_nameserver4(out: &mut [u32]) -> usize {
     read_nameservers(b"/proc/net/pnp\0", out)
 }
 
-fn rdtsc16() -> u16 {
-    let lo: u32;
-    unsafe {
-        core::arch::asm!("rdtsc", out("eax") lo, out("edx") _, options(nomem, nostack));
-    }
-    lo as u16
+fn query_id() -> u16 {
+    let mut b = [0u8; 2];
+    let _ = crate::rand::getrandom(&mut b, 0);
+    u16::from_be_bytes(b)
 }
 
-fn build_query(name: &[u8], qtype: u16, id: u16, buf: &mut [u8; 512]) -> Option<usize> {
+pub fn now_ms() -> u64 {
+    match time::clock_gettime(time::CLOCK_MONOTONIC) {
+        Ok(t) => t.sec as u64 * 1000 + t.nsec as u64 / 1_000_000,
+        Err(_) => 0,
+    }
+}
+
+pub fn build_query(
+    name: &[u8],
+    qtype: u16,
+    id: u16,
+    buf: &mut [u8; 512],
+) -> Option<(usize, usize)> {
     if name.is_empty() || name.len() > 253 {
         return None;
     }
@@ -130,8 +153,24 @@ fn build_query(name: &[u8], qtype: u16, id: u16, buf: &mut [u8; 512]) -> Option<
     buf[n] = 0;
     n += 1;
     buf[n..n + 2].copy_from_slice(&qtype.to_be_bytes());
-    buf[n + 2..n + 4].copy_from_slice(&1u16.to_be_bytes());
-    Some(n + 4)
+    n += 2;
+    buf[n..n + 2].copy_from_slice(&1u16.to_be_bytes());
+    n += 2;
+    let qend = n;
+    if n + 11 > buf.len() {
+        return None;
+    }
+    buf[n] = 0;
+    n += 1;
+    buf[n..n + 2].copy_from_slice(&TYPE_OPT.to_be_bytes());
+    n += 2;
+    buf[n..n + 2].copy_from_slice(&EDNS0_UDP_SIZE.to_be_bytes());
+    n += 2;
+    buf[n..n + 4].copy_from_slice(&0u32.to_be_bytes());
+    n += 4;
+    buf[n..n + 2].copy_from_slice(&0u16.to_be_bytes());
+    n += 2;
+    Some((n, qend))
 }
 
 fn skip_name(buf: &[u8], mut i: usize) -> Option<usize> {
@@ -152,7 +191,7 @@ fn skip_name(buf: &[u8], mut i: usize) -> Option<usize> {
     }
 }
 
-fn parse_addr(buf: &[u8; 512], qlen: usize, qtype: u16) -> Option<([u8; 16], u32)> {
+fn parse_addr(buf: &[u8], qlen: usize, qtype: u16) -> Option<([u8; 16], u32)> {
     if qlen < 12 || buf[3] & 0x0F != 0 {
         return None;
     }
@@ -182,15 +221,15 @@ fn parse_addr(buf: &[u8; 512], qlen: usize, qtype: u16) -> Option<([u8; 16], u32
     None
 }
 
-pub fn parse_a(buf: &[u8; 512], qlen: usize) -> Option<(u32, u32)> {
+pub fn parse_a(buf: &[u8], qlen: usize) -> Option<(u32, u32)> {
     parse_addr(buf, qlen, TYPE_A).map(|(a, ttl)| (net::ipv4(a[0], a[1], a[2], a[3]), ttl))
 }
 
-pub fn parse_aaaa(buf: &[u8; 512], qlen: usize) -> Option<([u8; 16], u32)> {
+pub fn parse_aaaa(buf: &[u8], qlen: usize) -> Option<([u8; 16], u32)> {
     parse_addr(buf, qlen, TYPE_AAAA)
 }
 
-fn skip_rrs(buf: &[u8; 512], mut i: usize, count: usize) -> Option<usize> {
+fn skip_rrs(buf: &[u8], mut i: usize, count: usize) -> Option<usize> {
     for _ in 0..count {
         i = skip_name(buf, i)?;
         if i + 10 > buf.len() {
@@ -205,7 +244,7 @@ fn skip_rrs(buf: &[u8; 512], mut i: usize, count: usize) -> Option<usize> {
     Some(i)
 }
 
-pub fn soa_neg_ttl(buf: &[u8; 512], qlen: usize) -> Option<u32> {
+pub fn soa_neg_ttl(buf: &[u8], qlen: usize) -> Option<u32> {
     if qlen < 12 {
         return None;
     }
@@ -238,7 +277,7 @@ pub fn soa_neg_ttl(buf: &[u8; 512], qlen: usize) -> Option<u32> {
     None
 }
 
-fn classify(buf: &[u8; 512], qend: usize, n: usize, qtype: u16) -> Resp {
+fn classify(buf: &[u8], qend: usize, n: usize, qtype: u16) -> Resp {
     if n < 12 || qend < 12 || qend > n {
         return Resp::NoResp;
     }
@@ -265,19 +304,20 @@ pub fn query_rr(name: &[u8], qtype: u16, ns: u32, port: u16) -> Resp {
         Ok(f) => f,
         Err(_) => return Resp::NoResp,
     };
-    let r = query_rr_on(s, name, qtype, ns, port);
+    let r = query_udp_on(s, name, qtype, ns, port);
     let _ = io::close(s);
     r
 }
 
-fn query_rr_on(s: crate::io::Fd, name: &[u8], qtype: u16, ns: u32, port: u16) -> Resp {
+fn query_udp_on(s: Fd, name: &[u8], qtype: u16, ns: u32, port: u16) -> Resp {
     let sa = SockaddrIn::new(0, 0);
     let p = &sa as *const SockaddrIn as *const Sockaddr;
     if net::bind(s, p, Sockaddr::IN_LEN).is_err() {
         return Resp::NoResp;
     }
+    let id = query_id();
     let mut q = [0u8; 512];
-    let qlen = match build_query(name, qtype, rdtsc16(), &mut q) {
+    let (qlen, qend) = match build_query(name, qtype, id, &mut q) {
         Some(v) => v,
         None => return Resp::NoResp,
     };
@@ -305,7 +345,205 @@ fn query_rr_on(s: crate::io::Fd, name: &[u8], qtype: u16, ns: u32, port: u16) ->
         Ok(v) if v <= 512 => v,
         _ => return Resp::NoResp,
     };
-    classify(&buf, qlen, n, qtype)
+    if n >= 2 && buf[2] & 0x02 != 0 {
+        return query_tcp(name, qtype, id, ns, port);
+    }
+    if n >= 2 && buf[0..2] != id.to_be_bytes() {
+        return Resp::NoResp;
+    }
+    classify(&buf, qend, n, qtype)
+}
+
+fn tcp_read_exact(s: Fd, buf: &mut [u8]) -> Result<(), ()> {
+    let mut tot = 0;
+    while tot < buf.len() {
+        let mut pfd = [PollFd {
+            fd: s.0,
+            events: net::POLLIN,
+            revents: 0,
+        }];
+        match net::poll(&mut pfd, TCP_TIMEOUT_MS) {
+            Ok(0) | Err(_) => return Err(()),
+            Ok(_) => {}
+        }
+        match io::read(s, &mut buf[tot..]) {
+            Ok(0) => return Err(()),
+            Ok(k) => tot += k,
+            Err(e) if e.0 == 4 => continue,
+            Err(_) => return Err(()),
+        }
+    }
+    Ok(())
+}
+
+pub fn query_tcp(name: &[u8], qtype: u16, id: u16, ns: u32, port: u16) -> Resp {
+    let s = match net::socket(net::AF_INET as u32, net::SOCK_STREAM, 0) {
+        Ok(f) => f,
+        Err(_) => return Resp::NoResp,
+    };
+    let r = query_tcp_on(s, name, qtype, id, ns, port);
+    let _ = io::close(s);
+    r
+}
+
+fn query_tcp_on(s: Fd, name: &[u8], qtype: u16, id: u16, ns: u32, port: u16) -> Resp {
+    let dst = SockaddrIn::new(net::htons(port), ns.to_be());
+    if net::connect_in(s, &dst).is_err() {
+        return Resp::NoResp;
+    }
+    let mut q = [0u8; 512];
+    let (qlen, qend) = match build_query(name, qtype, id, &mut q) {
+        Some(v) => v,
+        None => return Resp::NoResp,
+    };
+    if qlen > DNS_MAX_TCP || qlen + 2 > 516 {
+        return Resp::NoResp;
+    }
+    let mut frame = [0u8; 514];
+    frame[0..2].copy_from_slice(&(qlen as u16).to_be_bytes());
+    frame[2..2 + qlen].copy_from_slice(&q[..qlen]);
+    if io::write_all(s, &frame[..2 + qlen]).is_err() {
+        return Resp::NoResp;
+    }
+    let mut hdr = [0u8; 2];
+    if tcp_read_exact(s, &mut hdr).is_err() {
+        return Resp::NoResp;
+    }
+    let rlen = u16::from_be_bytes(hdr) as usize;
+    if rlen == 0 || rlen > DNS_MAX_TCP {
+        return Resp::NoResp;
+    }
+    let mut buf = [0u8; DNS_MAX_TCP];
+    if tcp_read_exact(s, &mut buf[..rlen]).is_err() {
+        return Resp::NoResp;
+    }
+    if buf[0..2] != id.to_be_bytes() {
+        return Resp::NoResp;
+    }
+    classify(&buf, qend, rlen, qtype)
+}
+
+const CACHE_SLOTS: usize = 16;
+const CACHE_NAME_MAX: usize = 100;
+
+#[derive(Clone, Copy)]
+struct CacheEntry {
+    used: u8,
+    qtype: u16,
+    name_len: usize,
+    name: [u8; CACHE_NAME_MAX],
+    ip: [u8; 16],
+    rcode: u8,
+    expire_ms: u64,
+}
+
+impl CacheEntry {
+    const fn empty() -> CacheEntry {
+        CacheEntry {
+            used: 0,
+            qtype: 0,
+            name_len: 0,
+            name: [0; CACHE_NAME_MAX],
+            ip: [0; 16],
+            rcode: 0,
+            expire_ms: 0,
+        }
+    }
+}
+
+pub struct Cache {
+    slots: [CacheEntry; CACHE_SLOTS],
+}
+
+pub static CACHE: Mutex<Cache> = Mutex::new(Cache {
+    slots: [CacheEntry::empty(); CACHE_SLOTS],
+});
+
+fn key_eq(name: &[u8], qtype: u16, e: &CacheEntry) -> bool {
+    e.used == 1 && e.qtype == qtype && e.name_len == name.len() && &e.name[..e.name_len] == name
+}
+
+pub fn cache_lookup(name: &[u8], qtype: u16) -> Option<Cached> {
+    if name.len() > CACHE_NAME_MAX {
+        return None;
+    }
+    let now = now_ms();
+    let mut c = CACHE.lock();
+    let mut hit = None;
+    for e in c.slots.iter_mut() {
+        if key_eq(name, qtype, e) {
+            if now >= e.expire_ms {
+                e.used = 0;
+                return None;
+            }
+            let left = (e.expire_ms - now) as u32;
+            hit = if e.rcode != 0 {
+                Some(Cached::Neg(e.rcode, left))
+            } else if e.qtype == TYPE_A {
+                let v = net::ipv4(e.ip[0], e.ip[1], e.ip[2], e.ip[3]);
+                Some(Cached::V4(v, left))
+            } else if e.qtype == TYPE_AAAA {
+                let mut a = [0u8; 16];
+                a.copy_from_slice(&e.ip);
+                Some(Cached::V6(a, left))
+            } else {
+                None
+            };
+            break;
+        }
+    }
+    hit
+}
+
+pub fn cache_put(name: &[u8], qtype: u16, r: &Resp) {
+    let (ip, rcode, ttl) = match r {
+        Resp::Pos(a, ttl) => (*a, 0u8, *ttl),
+        Resp::Neg(rc, ttl) => ([0u8; 16], *rc, *ttl),
+        Resp::NoResp => return,
+    };
+    if name.len() > CACHE_NAME_MAX {
+        return;
+    }
+    let now = now_ms();
+    let expire = now + (ttl.min(TTL_MAX_SEC)) as u64 * 1000;
+    let mut c = CACHE.lock();
+    let mut slot: Option<&mut CacheEntry> = None;
+    for e in c.slots.iter_mut() {
+        if key_eq(name, qtype, e) {
+            slot = Some(e);
+            break;
+        }
+        if e.used == 0 {
+            slot = Some(e);
+        }
+    }
+    let e = match slot {
+        Some(e) => e,
+        None => {
+            let mut oldest = 0usize;
+            for i in 1..c.slots.len() {
+                if c.slots[i].expire_ms < c.slots[oldest].expire_ms {
+                    oldest = i;
+                }
+            }
+            &mut c.slots[oldest]
+        }
+    };
+    e.used = 1;
+    e.qtype = qtype;
+    e.name_len = name.len();
+    e.name[..name.len()].copy_from_slice(name);
+    e.ip = ip;
+    e.rcode = rcode;
+    e.expire_ms = expire;
+}
+
+pub fn cache_clear() {
+    let mut c = CACHE.lock();
+    for e in c.slots.iter_mut() {
+        e.used = 0;
+        e.expire_ms = 0;
+    }
 }
 
 pub fn query4_ttl(name: &[u8], ns: u32, port: u16) -> Option<(u32, u32)> {
@@ -330,11 +568,24 @@ pub fn resolve4(name: &[u8]) -> Option<u32> {
     if let Some(a) = net::inet_pton4(name) {
         return Some(a);
     }
+    match cache_lookup(name, TYPE_A) {
+        Some(Cached::V4(ip, _)) => return Some(ip),
+        Some(Cached::Neg(..)) => return None,
+        _ => {}
+    }
     let mut nss = [0u32; 4];
     let n = nameserver4(&mut nss);
     for &ns in &nss[..n] {
-        if let Some(ip) = query4(name, ns, DNS_PORT) {
-            return Some(ip);
+        let r = query_rr(name, TYPE_A, ns, DNS_PORT);
+        match &r {
+            Resp::Pos(..) | Resp::Neg(..) => {
+                cache_put(name, TYPE_A, &r);
+                if let Resp::Pos(a, _) = r {
+                    return Some(net::ipv4(a[0], a[1], a[2], a[3]));
+                }
+                return None;
+            }
+            Resp::NoResp => continue,
         }
     }
     None
