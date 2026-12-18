@@ -36,7 +36,7 @@ jobs:
           sudo apt-get install -y strace
           gcc -o /tmp/abi_probe scripts/abi_probe.c
           /tmp/abi_probe
-          strace -f -e trace=epoll_ctl,timerfd_settime,signalfd4,signalfd /tmp/abi_probe 2>&1 | grep -v EAGAIN | tail -20
+          strace -f -e trace=epoll_ctl,timerfd_settime,signalfd4,signalfd /tmp/abi_probe 2>&1 | grep -v EAGAIN
       - name: run threads suite under gdb
         run: |
           T=$(find target/x86_64-unknown-linux-gnu -name 'threads-*' -type f -perm -u+x | head -1)

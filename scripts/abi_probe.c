@@ -39,8 +39,16 @@ int main() {
     fprintf(stderr, "timerfd_create: %ld errno=%d\n", tf, errno);
     struct k_itimerspec its = { .sec = 0, .nsec = 25000000 };
     errno = 0;
-    r = syscall(254, (int)tf, 0, &its, NULL);
+    r = syscall(254, (long)tf, 0L, &its, NULL);
     fprintf(stderr, "timerfd_settime raw: %ld errno=%d\n", r, errno);
+    errno = 0;
+    struct itimerspec gits;
+    gits.it_interval.tv_sec = 0;
+    gits.it_interval.tv_nsec = 0;
+    gits.it_value.tv_sec = 0;
+    gits.it_value.tv_nsec = 25000000;
+    r = timerfd_settime((int)tf, 0, &gits, NULL);
+    fprintf(stderr, "timerfd_settime glibc: %d errno=%d\n", (int)r, errno);
 
     sigset_t mask;
     sigemptyset(&mask);
