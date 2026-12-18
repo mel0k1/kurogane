@@ -2,18 +2,25 @@
 
 pub mod dns;
 pub mod env;
+pub mod epoll;
 pub mod errno;
+pub mod eventfd;
 pub mod fs;
+pub mod futex;
 pub mod io;
 pub mod mem;
 pub mod net;
 pub mod process;
 pub mod rand;
 pub mod signal;
+pub mod signalfd;
 pub mod stat;
+pub mod sync;
 pub mod sys;
 pub mod termios;
+pub mod thread;
 pub mod time;
+pub mod timerfd;
 pub mod uname;
 
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
