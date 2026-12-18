@@ -9,6 +9,10 @@ keywords = ["no-std", "libc", "syscall", "linux", "os"]
 categories = ["no-std", "os"]
 autoexamples = false
 
+[[example]]
+name = "nettest"
+path = "examples/nettest.rs"
+
 [workspace]
 
 [lib]
