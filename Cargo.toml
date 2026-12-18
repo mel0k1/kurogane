@@ -1,12 +1,13 @@
 [package]
 name = "kurogane"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 description = "Silex userland base: raw Linux ABI syscalls from Rust, no libc"
 repository = "https://github.com/mel0k1/kurogane"
 keywords = ["no-std", "libc", "syscall", "linux", "os"]
 categories = ["no-std", "os"]
+autoexamples = false
 
 [workspace]
 
