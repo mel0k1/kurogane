@@ -42,6 +42,10 @@ jobs:
           T=$(find target/x86_64-unknown-linux-gnu -name 'threads-*' -type f -perm -u+x | head -1)
           echo "binary: $T"
           gdb -batch -ex 'set pagination off' -ex run -ex 'thread apply all bt 8' --args $T --test-threads=1 2>&1 | tail -120 || true
+      - name: catch syscall on epoll test
+        run: |
+          T=$(find target/x86_64-unknown-linux-gnu -name 'threads-*' -type f -perm -u+x | head -1)
+          gdb -batch -ex 'set pagination off' -ex 'catch syscall' -ex run -ex 'info registers rax rdi rsi rdx r10' -ex continue -ex 'info registers rax rdi rsi rdx r10' --args $T epoll_socketpair --test-threads=1 2>&1 | grep -E 'Catchpoint|syscall|rax|rdi|rsi|rdx|r10|exited' | head -60 || true
       - name: run full suite
         run: cargo test --target x86_64-unknown-linux-gnu --lib --tests -- --test-threads=1 --nocapture
 
