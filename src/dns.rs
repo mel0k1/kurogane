@@ -43,12 +43,11 @@ fn scan_nameservers(buf: &[u8], out: &mut [u32]) -> usize {
         if v.is_empty() {
             continue;
         }
-        if let Some(ip) = net::inet_pton4(v) {
-            if out.iter().position(|&x| x == ip).is_none() {
-                if let Some(slot) = out.iter_mut().find(|x| **x == 0) {
-                    *slot = ip;
-                }
-            }
+        if let Some(ip) = net::inet_pton4(v)
+            && out.iter().position(|&x| x == ip).is_none()
+            && let Some(slot) = out.iter_mut().find(|x| **x == 0)
+        {
+            *slot = ip;
         }
     }
     out.iter().position(|&x| x == 0).unwrap_or(out.len())
@@ -184,8 +183,7 @@ fn parse_addr(buf: &[u8; 512], qlen: usize, qtype: u16) -> Option<([u8; 16], u32
 }
 
 pub fn parse_a(buf: &[u8; 512], qlen: usize) -> Option<(u32, u32)> {
-    parse_addr(buf, qlen, TYPE_A)
-        .map(|(a, ttl)| (net::ipv4(a[0], a[1], a[2], a[3]), ttl))
+    parse_addr(buf, qlen, TYPE_A).map(|(a, ttl)| (net::ipv4(a[0], a[1], a[2], a[3]), ttl))
 }
 
 pub fn parse_aaaa(buf: &[u8; 512], qlen: usize) -> Option<([u8; 16], u32)> {
@@ -253,10 +251,10 @@ fn classify(buf: &[u8; 512], qend: usize, n: usize, qtype: u16) -> Resp {
     if rcode != 0 {
         return Resp::NoResp;
     }
-    if ancount > 0 {
-        if let Some(v) = parse_addr(buf, qend, qtype) {
-            return Resp::Pos(v.0, v.1);
-        }
+    if ancount > 0
+        && let Some(v) = parse_addr(buf, qend, qtype)
+    {
+        return Resp::Pos(v.0, v.1);
     }
     let ttl = soa_neg_ttl(buf, qend).unwrap_or(NEG_TTL_DEFAULT);
     Resp::Neg(0, ttl)
