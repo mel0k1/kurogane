@@ -97,10 +97,23 @@ pub mod nr {
     pub const CLOCK_GETTIME: usize = 228;
     pub const EXIT_GROUP: usize = 231;
     pub const EPOLL_WAIT: usize = 232;
+    pub const TIMERFD_CREATE: usize = 253;
+    pub const TIMERFD_SETTIME: usize = 254;
+    pub const TIMERFD_GETTIME: usize = 255;
     pub const ACCEPT4: usize = 288;
+    pub const EVENTFD2: usize = 290;
     pub const DUP3: usize = 292;
     pub const PIPE2: usize = 293;
     pub const GETRANDOM: usize = 318;
+    pub const CLONE: usize = 56;
+    pub const FUTEX: usize = 202;
+    pub const SET_TID_ADDRESS: usize = 218;
+    pub const GETTID: usize = 186;
+    pub const TGKILL: usize = 131;
+    pub const ARCH_PRCTL: usize = 158;
+    pub const EPOLL_CREATE1: usize = 213;
+    pub const EPOLL_CTL: usize = 281;
+    pub const SIGNALFD4: usize = 289;
 }
 
 pub const ERRNO_MAX: Raw = -4095;
