@@ -26,19 +26,22 @@
 | `io` | дескрипторы, read/write с write_all и read_exact, open/close, lseek, dup/dup2/dup3, pipe/pipe2, pread/pwrite, readv/writev, fcntl, getdents64 с итератором Dirents |
 | `fs` | mount, umount2, chdir, getcwd, mkdir, pivot_root, chroot, rename/unlink/rmdir, link/symlink/readlink, chmod, sync, statfs, семейство *at: openat, unlinkat, renameat, mkdirat и прочие |
 | `stat` | Stat с хелперами, stat/lstat/fstat, права и типы файлов, RB_* для reboot |
-| `process` | getpid/getppid, fork, execve, wait4 и разбор wait-статуса, setpgid, setsid, kill, exit, reboot, getuid/geteuid/getgid/getegid |
+| `process` | getpid/getppid, fork, execve, wait4 и разбор wait-статуса, setpgid, setsid, kill, exit, reboot, getuid/geteuid/getgid/getegid, spawn и spawn_wait со сборкой argv/envp в scratch-буфере |
 | `signal` | SigAction с собственным SA_RESTORER-трамплином, sigaction, sigprocmask, все сигналы 1..31, sigset |
 | `termios` | Termios, tcgetattr/tcsetattr, isatty, группы процессов терминала |
 | `time` | Timespec, nanosleep, sleep с ретраем по EINTR, clock_gettime, gettimeofday, CLOCK_* |
 | `mem` | mmap, munmap, mprotect, madvise, msync, brk, анонимные отображения |
 | `rand` | getrandom |
 | `uname` | uname: ядро, версия, архитектура, hostname |
+| `fmt` | запись u64/i64 в буфер в dec/hex, парсинг int из срезов с проверкой переполнения, trim_ascii |
+| `bufio` | BufReader и LineWriter поверх Fd: буферизованный ввод, read_until/read_line, построчная запись |
+| `path` | basename, dirname, components, join, normalize, realpath через readlink-цикл с лимитом переходов |
 | `env` | разбор argc/argv/envp со стека процесса, итераторы, getenv |
-| `net` | сокеты: полный API, poll, SockaddrIn/In6/Un, inet_pton4/inet_ntop4, typed-хелперы bind_in/connect_in и прочие |
-| `dns` | резолвер A/AAAA: сборка запроса, разбор ответа, негативные ответы по RFC 2308, nameservers из /etc/resolv.conf и /proc/net/pnp |
+| `net` | сокеты: полный API, poll, SockaddrIn/In6/Un, inet_pton4/inet_ntop4, inet_pton6/inet_ntop6 по RFC 4291, typed-хелперы bind_in/connect_in и прочие |
+| `dns` | резолвер A/AAAA: EDNS0-запросы, TCP-fallback по TC-биту, ID из getrandom, негативные ответы по RFC 2308, кеш с TTL, nameservers из /etc/resolv.conf и /proc/net/pnp |
 | `futex` | FUTEX_WAIT, FUTEX_WAKE, WAIT_BITSET, WAKE_BITSET, CMP_REQUEUE с PRIVATE_FLAG, таймауты |
 | `sync` | Mutex с MutexGuard, Condvar с wait_timeout, RwLock с ReadGuard/WriteGuard, Once, Barrier |
-| `thread` | потоки через clone: spawn, spawn_with_stack, join, detach, стек с guard-страницей и TLS-блоком, gettid |
+| `thread` | потоки через clone и clone3: spawn, spawn3 с откатом на clone, spawn_with_stack, join, detach, стек с guard-страницей и TLS-блоком, gettid |
 | `epoll` | create1, ctl, wait, Event с user-data |
 | `eventfd` | eventfd2, чтение и запись счётчика |
 | `timerfd` | create, settime, gettime, Itimerspec |
@@ -164,7 +167,7 @@ cargo test --target x86_64-unknown-linux-gnu
 
 ## Состояние и планы
 
-Текущая версия 0.3.0. Что уже покрыто и куда библиотека растёт, описано в [ROADMAP.md](ROADMAP.md): надёжность и полнота ядра API, futex и потоки, epoll и eventfd, прикладной слой libc-уровня, порт aarch64. До 1.0 API меняется только в сторону добавления.
+Текущая версия 0.4.0. Что уже покрыто и куда библиотека растёт, описано в [ROADMAP.md](ROADMAP.md): надёжность и полнота ядра API, futex и потоки, epoll и eventfd, прикладной слой libc-уровня, порт aarch64. До 1.0 API меняется только в сторону добавления.
 
 ## Связь с Silex
 
