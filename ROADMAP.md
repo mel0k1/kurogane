@@ -1,0 +1,98 @@
+# Роадмап kurogane
+
+Цель: довести библиотеку до состояния полноценной libc-подобной базы, какой для обычного Linux являются musl и glibc. Контракт один: x86_64 Linux ABI. Номера системных вызовов, структуры, errno и поведение совпадают с настоящим Linux, поэтому каждое свойство библиотеки проверяется на обычном Linux против реального ядра.
+
+## Точка отсчёта: ревизия 0.1.0
+
+Что уже есть (портировано из userland/kurogane репозитория Silex OS):
+
+| Модуль | Содержимое |
+|---|---|
+| sys | syscall0..syscall6 через inline asm, cvt с errno-диапазоном -4095..-1 |
+| errno | 26 имён errno |
+| io | Fd, read, write, open, close, dup2, pipe, getdents64 и итератор Dirents |
+| fs | mount, umount2, chdir, getcwd, mkdir, pivot_root, chroot, rename, unlink, rmdir, sync, link, symlink, readlink, chmod, statfs |
+| stat | Stat с хелперами kind/is_dir/is_reg/is_lnk/mode_bits, stat, lstat, fstat, utimes_now, RB_* для reboot |
+| process | getpid, getppid, reboot, sethostname, exit, fork, execve, wait4, setpgid, setsid, kill, разбор wait-статуса |
+| signal | SigAction с собственным SA_RESTORER-трамплином, sigaction, sigprocmask, 12 сигналов |
+| termios | Termios, tcgetattr, tcsetattr, isatty, tcgetpgrp, tcsetpgrp |
+| time | Timespec, nanosleep, clock_gettime |
+| env | разбор argc/argv/envp со стека процесса, getenv |
+| net | сокеты: socket, socketpair, bind, listen, accept/accept4, connect, send/recv/sendto/recvfrom/sendmsg/recvmsg, shutdown, getsockname/getpeername, setsockopt/getsockopt, poll, SockaddrIn/In6/Un, inet_pton4/inet_ntop4, htons-семейство |
+| dns | резолвер A/AAAA: сборка запроса, разбор ответа, негативные ответы по RFC 2308, nameservers из /etc/resolv.conf и /proc/net/pnp |
+
+Слабые места, найденные при ревизии:
+
+1. errno покрывает 26 кодов из ~133 существующих, нет Display и Error, нет признака ретраибельности.
+2. write и read возвращают частичную запись как есть: на пайпах и сокетах данные теряются. Нет write_all и read_exact, нет ретрая по EINTR.
+3. Нет lseek, dup, dup3, pipe2, pread/pwrite, readv/writev, fcntl. Нет O_CLOEXEC, O_EXCL, O_NONBLOCK, O_DIRECTORY, O_NOFOLLOW.
+4. Нет семейства *at (openat, renameat, unlinkat и прочие), кроме трюка rmdir через UNLINKAT. Нет AT_FDCWD и AT_* флагов.
+5. Нет mmap, munmap, mprotect, brk: библиотека не даёт памяти под арены и аллокаторы.
+6. Нет getrandom, uname, getuid/geteuid/getgid/getegid, gettimeofday, констант CLOCK_*.
+7. Нет сна с ретраем по EINTR: nanosleep с EINTR теряет остаток и не повторяется.
+8. Нет typed-хелперов над сокетами: каждый вызов bind или connect требует сырого указателя и длины.
+9. env не даёт итераторов по argv и envp, только индексный доступ.
+10. Сигналов 12 из 31, нет хелперов над sigset.
+11. Нет epoll, eventfd, signalfd, timerfd, futex, clone и потоков.
+12. Нет форматирования чисел в буфер и парсинга: каждый пользовательский бинарник тащит своё.
+13. Нет inet_pton6/inet_ntop6, нет TCP-fallback в DNS.
+14. Нет своих тестов: покрытие живёт в смоук-тестах userland-приложений Silex.
+
+## Фаза 1: надёжность и полнота ядра API
+
+- [ ] errno: полная таблица Linux-кодов 1..133, Display и core::error::Error, is_retryable для EINTR/EAGAIN
+- [ ] io: write_all, read_exact, retry_on_eintr, lseek, dup, dup3, pipe2, pread, pwrite, readv, writev, fcntl с F_GETFD/F_SETFD/F_GETFL/F_SETFL, константы O_CLOEXEC/O_EXCL/O_NONBLOCK/O_DIRECTORY/O_NOFOLLOW/O_NOCTTY/O_LARGEFILE
+- [ ] fs: openat, unlinkat, renameat, mkdirat, symlinkat, linkat, readlinkat, faccessat, fchmodat, AT_FDCWD и AT_* флаги
+- [ ] time: CLOCK_* константы, gettimeofday, sleep и sleep_ms с ретраем по EINTR и возвратом остатка
+- [ ] mem: mmap, munmap, mprotect, madvise, msync, brk, anon_mmap и anon_mmap_typed поверх MAP_ANONYMOUS
+- [ ] rand: getrandom с GRND_NONBLOCK и GRND_RANDOM
+- [ ] uname: структура UtsBuf и uname
+- [ ] id: getuid, geteuid, getgid, getegid
+- [ ] net: bind_in, connect_in, accept_in над SockaddrIn; bind_un, connect_un над SockaddrUn; so_error, so_type, so_reuseaddr типизированные
+- [ ] env: итераторы argv и envs, счётчики
+- [ ] signal: полный список сигналов 1..31, sigset как битовое множество с add/del/empty
+- [ ] process: хелперы wait-статуса WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WIFSTOPPED, WSTOPSIG
+- [ ] tests: интеграционные тесты на хосте против реального Linux-ядра: файлы, пайпы, fork+execve, wait4, сигналы, mmap, getrandom, uname, getdents64, сокеты loopback, errno
+- [ ] CI: сборка под x86_64-unknown-none, тесты на хосте, clippy, fmt
+
+Критерий закрытия: cargo test на чистой машине Ubuntu зелёный без заглушек, cargo build --release --examples собирает бинарники под x86_64-unknown-none.
+
+## Фаза 2: процессы, синхронизация, мультиплексирование
+
+- [ ] futex (202): wait, wake, wake_bitset; на нём Mutex, RwLock, Condvar, Once, Barrier
+- [ ] clone (56) и clone3 (435): потоки с общим адресным пространством, стек из anon_mmap, TLS через arch_prctl
+- [ ] epoll: epoll_create1 (213), epoll_ctl (281), epoll_wait (232); eventfd2 (290), signalfd4 (289), timerfd_create (253) и timerfd_settime (254)
+- [ ] spawn: fork+execve+wait4 одним вызовом с построением argv/envp из срезов
+- [ ] execveat (322), fexecve-поверх
+- [ ] sendfile (40), copy_file_range (285), splice (275)
+- [ ] read_to_end с ростом буфера поверх mem
+- [ ] gethostname через uname, sysinfo (179), getrusage (98)
+
+## Фаза 3: прикладной слой libc-уровня
+
+- [ ] fmt: запись u64/i64 в буфер в dec/hex, парсинг int из &[u8]
+- [ ] BufReader и LineWriter поверх Fd: буферизованный ввод, чтение строк
+- [ ] path: join, split, basename, realpath через readlink-цикл
+- [ ] walk_dir поверх getdents64 с рекурсией и фильтром
+- [ ] inet_pton6 и inet_ntop6 по RFC 4291 с сжатием нулевых групп
+- [ ] dns: TCP-fallback для усечённых ответов, EDNS0, ID запроса из getrandom вместо rdtsc, кеш с TTL
+- [ ] if_nametoindex и getifaddrs-lite через netlink RTM_GETLINK
+- [ ] типизированные SO_RCVTIMEO/SO_SNDTIMEO, SO_PEERCRED с ucred
+
+## Фаза 4: порты, верификация, зрелость
+
+- [ ] aarch64: svc-трамплины вместо syscall, свои номера вызовов, свой sigreturn
+- [ ] statx (332) и newfstatat (262) после появления поддержки в ядре Silex, дифф-тесты против scripts/compare.sh
+- [ ] fuzzing парсеров dns и Dirents через cargo-fuzz
+- [ ] miri по unsafe-слою
+- [ ] CHANGELOG.md, semver-политика additive-only до 1.0
+- [ ] переключение Silex с path-зависимости на git-зависимость этого репозитория
+
+## Правила развития
+
+1. API до 1.0 растёт только additive: ничего не переименовывать и не менять сигнатуры, чтобы Silex переключался без боли.
+2. Никакого std и alloc: память под свои нужды получает пользователь через mem.
+3. Ошибка всегда Result и Errno, паника в API запрещена.
+4. Каждый системный вызов это x86_64 Linux ABI: свойство проверяется тестами на настоящем Linux, это же тест совместимости Silex.
+5. Код без комментариев: имена говорят сами, ABI-контракты описаны в ROADMAP и rustdoc-генерируемой документации.
+6. Новые номера системных вызовов берутся из таблицы x86_64: перед добавлением проверяются тестом на хосте.

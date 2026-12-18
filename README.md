@@ -1,0 +1,138 @@
+# kurogane
+
+Базовая библиотека пользовательского мира Silex OS. Сырые системные вызовы Linux ABI напрямую из Rust, без libc. Роль в системе та же, что у musl или glibc в обычном Linux: единая точка входа пользовательской программы в ядро. Отличие в подходе: размер и поверхность API растут ровно под нужды Silex, а не под сорок лет POSIX-совместимости.
+
+```text
+программа на Rust (no_std)
+        │
+     kurogane
+        │  inline asm: syscall, номера и errno по Linux ABI
+        │
+ядро Silex / ядро Linux
+```
+
+## Как это работает
+
+Библиотека собирается под `x86_64-unknown-none`: ни std, ни libc в линковке нет. Каждый системный вызов это инструкция `syscall` в inline asm: номер в `rax`, аргументы в `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`, по x86_64 System V ABI. Ошибка возвращается по Linux-конвенции, минус errno в диапазоне -4095..-1, и `sys::cvt` превращает её в `Result<usize, Errno>`.
+
+Номера системных вызовов, структуры (`stat`, `termios`, `sockaddr`, `sigaction`), errno и поведение совпадают с настоящим Linux. Бинарники, собранные на kurogane, одинаково работают в Silex и на обычном Linux, поэтому тесты гоняются на Linux против реального ядра: если тест зелёный на хосте, ABI-контракт соблюдён.
+
+## Модули
+
+| Модуль | Что даёт |
+|---|---|
+| `sys` | syscall0..syscall6, конвертация errno, номера системных вызовов |
+| `errno` | Errno, полная таблица Linux-кодов, Display, Error |
+| `io` | дескрипторы, read/write с write_all и read_exact, open/close, lseek, dup/dup2/dup3, pipe/pipe2, pread/pwrite, readv/writev, fcntl, getdents64 с итератором Dirents |
+| `fs` | mount, umount2, chdir, getcwd, mkdir, pivot_root, chroot, rename/unlink/rmdir, link/symlink/readlink, chmod, sync, statfs, семейство *at: openat, unlinkat, renameat, mkdirat и прочие |
+| `stat` | Stat с хелперами, stat/lstat/fstat, права и типы файлов, RB_* для reboot |
+| `process` | getpid/getppid, fork, execve, wait4 и разбор wait-статуса, setpgid, setsid, kill, exit, reboot, getuid/geteuid/getgid/getegid |
+| `signal` | SigAction с собственным SA_RESTORER-трамплином, sigaction, sigprocmask, все сигналы 1..31, sigset |
+| `termios` | Termios, tcgetattr/tcsetattr, isatty, группы процессов терминала |
+| `time` | Timespec, nanosleep, sleep с ретраем по EINTR, clock_gettime, gettimeofday, CLOCK_* |
+| `mem` | mmap, munmap, mprotect, madvise, msync, brk, анонимные отображения |
+| `rand` | getrandom |
+| `uname` | uname: ядро, версия, архитектура, hostname |
+| `env` | разбор argc/argv/envp со стека процесса, итераторы, getenv |
+| `net` | сокеты: полный API, poll, SockaddrIn/In6/Un, inet_pton4/inet_ntop4, typed-хелперы bind_in/connect_in и прочие |
+| `dns` | резолвер A/AAAA: сборка запроса, разбор ответа, негативные ответы по RFC 2308, nameservers из /etc/resolv.conf и /proc/net/pnp |
+
+## Использование
+
+Зависимость:
+
+```toml
+[dependencies]
+kurogane = { git = "https://github.com/mel0k1/kurogane" }
+```
+
+Точка входа и печать в stdout:
+
+```rust
+#![no_std]
+#![no_main]
+
+use core::arch::global_asm;
+use core::panic::PanicInfo;
+use kurogane::env::Args;
+use kurogane::io;
+use kurogane::process;
+
+global_asm!(
+    ".globl _start",
+    "_start:",
+    "mov [{init_rsp}], rsp",
+    "call {rust_main}",
+    init_rsp = sym INIT_RSP,
+    rust_main = sym rust_main,
+);
+
+static INIT_RSP: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! {
+    process::exit(101)
+}
+
+fn rust_main() -> ! {
+    let args = unsafe { Args::from_sp(INIT_RSP.load(core::sync::atomic::Ordering::Relaxed)) };
+    if let Some(name) = unsafe { args.arg(1) } {
+        let _ = io::write_all(io::STDOUT, name);
+    }
+    let _ = io::write_all(io::STDOUT, b"\n");
+    process::exit(0)
+}
+```
+
+Чтение файла целиком:
+
+```rust
+use kurogane::io::{self, Fd};
+
+let fd = io::open(b"/etc/hostname\0", io::O_RDONLY, 0)?;
+let mut buf = [0u8; 256];
+let n = io::read_exact(fd, &mut buf)?;
+io::close(fd)?;
+```
+
+Таймер, сигнал, работа с памятью:
+
+```rust
+use kurogane::{mem, time};
+
+let page = mem::anon_mmap(4096, mem::Prot::READ | mem::Prot::WRITE)?;
+let _ = time::sleep(&time::Timespec::from_millis(50));
+```
+
+## Сборка и тесты
+
+Нужен Linux x86_64 с nightly-тулчейном, версия пиннута в `rust-toolchain.toml`, rustup подхватит её сам.
+
+```sh
+cargo build --release --lib
+cargo build --release --examples
+```
+
+Готовая библиотека: `target/x86_64-unknown-none/release/libkurogane.rlib`. Таргет задан в `.cargo/config.toml`.
+
+Тесты идут на хосте против реального Linux-ядра, отдельное ядро для этого не нужно:
+
+```sh
+cargo test --target x86_64-unknown-linux-gnu
+```
+
+## CI
+
+При каждом пуше: сборка библиотеки и примеров под `x86_64-unknown-none`, интеграционные тесты на Ubuntu против реального ядра, clippy и fmt.
+
+## Состояние и планы
+
+Текущая версия 0.1.0. Что уже покрыто и куда библиотека растёт, описано в [ROADMAP.md](ROADMAP.md): надёжность и полнота ядра API, futex и потоки, epoll и eventfd, прикладной слой libc-уровня, порт aarch64. До 1.0 API меняется только в сторону добавления.
+
+## Связь с Silex
+
+Библиотека живёт в ядре системы по пути `userland/kurogane` и развивается здесь как отдельный проект. Ядро Silex, шелл dashell, busybox-подобный apis и init aetheris собираются на ней. [Silex OS](https://github.com/mel0k1/silex).
+
+## Лицензия
+
+MIT, текст в [LICENSE](LICENSE).
