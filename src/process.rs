@@ -131,6 +131,11 @@ pub fn kill(pid: i32, sig: i32) -> Result<(), Errno> {
     sys::cvt(ret).map(|_| ())
 }
 
+pub fn tgkill(tgid: i32, tid: i32, sig: i32) -> Result<(), Errno> {
+    let ret = unsafe { sys::syscall3(nr::TGKILL, tgid as usize, tid as usize, sig as usize) };
+    sys::cvt(ret).map(|_| ())
+}
+
 pub fn signaled(status: i32) -> bool {
     status & 0x7f != 0
 }
