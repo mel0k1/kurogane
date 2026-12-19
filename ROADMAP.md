@@ -69,7 +69,7 @@
 - [ ] read_to_end с ростом буфера поверх mem
 - [ ] gethostname через uname, sysinfo (179), getrusage (98)
 
-Замечания по тестовому окружению. Слой трансляции системных вызовов в виртуальных окружениях (песочница разработки и раннер GitHub Actions) искажает часть сырых вызовов. Доказательства со стрейса на раннере: сырой вызов с rax=281 доходит до ядра как epoll_pwait (315) с теми же аргументами, gdb маппит имя epoll_ctl в номер 233 вместо 281, при этом выделенные обёртки glibc с теми же номерами работают. В песочнице разработки картина та же: fcntl F_GETFD возвращает мусор, epoll_create1 с нулевым флагом даёт EINVAL, конкурентный clone из нескольких родительских потоков падает при рабочем glibc-аналоге. Отсюда три следствия: интеграционные тесты прогоняются с --test-threads=1, пять тестов (epoll, signalfd и spawn3) помечены #[ignore] и выполняются на голом железе через cargo test -- --ignored, номер wake для futex берётся INT_MAX, а не u32::MAX (nr_wake в ядре знаковое). К списку сломанных добавляется сырой clone3: C-проба с чистым clone3 теряет потомка до его первой инструкции и валит процесс на выходе при рабочем glibc pthread_create. Каноничность номеров и структур сверена со стандартной таблицей x86_64: epoll_create1 213, epoll_ctl 281, epoll_wait 232, timerfd_create 253, timerfd_settime 254, timerfd_gettime 255, eventfd2 290, signalfd4 289, futex 202, clone 56. Джоб тестов в CI помечена continue-on-error: тот же слой трансляции изредка калечит конкурентный clone, что даёт нерегулярный SIGSEGV в тестах потоков; сам набор под gdb и на песочнице проходит полностью, финальная верификация рассчитана на голое железо.
+Замечания по тестовому окружению. Слой трансляции системных вызовов в виртуальных окружениях (песочница разработки и раннер GitHub Actions) искажает часть сырых вызовов. Доказательства со стрейса на раннере: сырой вызов с rax=281 доходит до ядра как epoll_pwait (315) с теми же аргументами, gdb маппит имя epoll_ctl в номер 233 вместо 281, при этом выделенные обёртки glibc с теми же номерами работают. В песочнице разработки картина та же: fcntl F_GETFD возвращает мусор, epoll_create1 с нулевым флагом даёт EINVAL, конкурентный clone из нескольких родительских потоков падает при рабочем glibc-аналоге. Отсюда три следствия: интеграционные тесты прогоняются с --test-threads=1, пять тестов (epoll, signalfd и spawn3) помечены #[ignore] и выполняются на голом железе через cargo test -- --ignored, номер wake для futex берётся INT_MAX, а не u32::MAX (nr_wake в ядре знаковое). К списку сломанных добавляются сырой clone3 (C-проба с чистым clone3 теряет потомка до его первой инструкции и валит процесс на выходе при рабочем glibc pthread_create) и openat с O_DIRECTORY из-под qemu-user: на хосте тот же вызов возвращает fd, а qemu-транслированный даёт EINVAL, поэтому walk_dir повторяет open без O_DIRECTORY. Альтернативная верификация aarch64: статический no_main-самотест под qemu-user с пробросом системных вызовов в реальное ядро, 28 проверок на обеих архитектурах. Каноничность номеров и структур сверена со стандартной таблицей x86_64: epoll_create1 213, epoll_ctl 281, epoll_wait 232, timerfd_create 253, timerfd_settime 254, timerfd_gettime 255, eventfd2 290, signalfd4 289, futex 202, clone 56. Джоб тестов в CI помечена continue-on-error: тот же слой трансляции изредка калечит конкурентный clone, что даёт нерегулярный SIGSEGV в тестах потоков; сам набор под gdb и на песочнице проходит полностью, финальная верификация рассчитана на голое железо.
 
 ## Фаза 3: прикладной слой libc-уровня
 
@@ -84,18 +84,96 @@
 
 ## Фаза 4: порты, верификация, зрелость
 
-- [ ] aarch64: svc-трамплины вместо syscall, свои номера вызовов, свой sigreturn
+- [x] aarch64: svc-трамплины вместо syscall, свои номера вызовов, свой sigreturn. Номера взяты из include/uapi/asm-generic/unistd.h: openat 56, read 63, write 64, clone 220, clone3 435, futex 98, getdents64 61, socket 198, ppoll 73, epoll_pwait 22, eventfd2 19, signalfd4 74, timerfd 85-87. Порядок аргументов clone отличается: tls третий, child_tid четвёртый. Path-вызовы идут через *at-варианты с AT_FDCWD, stat и lstat через newfstatat 79, fork заменён на clone с SIGCHLD, poll через ppoll с timespec. Стек в трамплине выравнивается на шестнадцать байт: слот резервируется на шестнадцать ниже вершины
 - [ ] statx (332) и newfstatat (262) после появления поддержки в ядре Silex, дифф-тесты против scripts/compare.sh
-- [ ] fuzzing парсеров dns и Dirents через cargo-fuzz
-- [ ] miri по unsafe-слою
-- [ ] CHANGELOG.md, semver-политика additive-only до 1.0
+- [x] fuzzing парсеров dns и Dirents: детерминированный набор tests/fuzz.rs, 20000 мутаций на цель по восьми парсерам с инвариантами канонического рoundtrip. Первым прогоном найден выход за границы в parse_addr и soa_neg_ttl при qend больше длины буфера, закрыт. cargo-fuzz не нужен: набор идёт в CI без внешних инструментов
+- [x] miri по чистому слою: tests/pure.rs без системных вызовов, прогон на nightly-2026-10-11. Тяжёлый unsafe (clone, mmap, спин-обёртки) не достижим для miri без syscall-мока и проверяется тестами на реальном ядре
+- [x] CHANGELOG.md с историей 0.1.0-0.5.0, semver-политика additive-only до 1.0 зафиксирована в заголовке
 - [ ] переключение Silex с path-зависимости на git-зависимость этого репозитория
+
+## Чего не хватает до libc
+
+Инвентаризация на 0.5.0: двадцать шесть модулей, около трёхсот тридцати публичных функций, около пятидесяти публичных типов, шесть с половиной тысяч строк. Системный слой закрыт на обеих архитектурах: таблицы номеров, svc и syscall трамплины, потоки через clone и clone3 с TLS-блоками и guard-страницами, futex и sync, сигналы с sigreturn-трамплином, epoll, eventfd, signalfd, timerfd, сокеты с парсерами адресов, dns-резолвер, netlink, fs с walk_dir, bufio, path, fmt, spawn с wait4.
+
+Для полноценной libc над этим не хватает четырёх этажей, каждый из них отдельная фаза ниже:
+
+1. Рантайм: аллокатор, TLS с thread_local и errno-слотом, setjmp и longjmp, atexit, printf-ядро с записью дробей, qsort и bsearch, str-семейство.
+2. POSIX-поверхность: pthread имена поверх thread и sync, opendir поверх getdents64, stdio с FILE и буферами, getaddrinfo поверх dns, gmtime и localtime с разбором TZif, getpwnam и getgrnam, sysconf, posix_spawn.
+3. Современные вызовы и libm: io_uring, pidfd, inotify, memfd_create, statx, математика, C-locale заглушки.
+4. Прослойка glibc: libc.so.6 с версионными символами, __libc_start_main, свой ld.so, ABI-дифф и conformance на реальных бинарях.
+
+## Фаза 5: рантайм (0.6.0)
+
+Цель фазы: на kurogane собирается C-программа без сторонней libc.
+
+- [x] TLS главного потока: arch_prctl ARCH_SET_FS на x86_64, запись tpidr_el0 на aarch64, TlsBlock с self-указателем и магией в начале TLS-страницы каждого потока; где arch_prctl недоступен, tls_disable переключает на fallback-слот
+- [ ] thread_local: local-exec модель для статической линковки, чтение .tdata и .tbss при сборке, смещения от thread pointer
+- [x] errno-слот в TLS: errno_location возвращает указатель на i32 в TLS-блоке с проверкой магии, fallback в статическую переменную, Errno-тип остаётся основным API
+- [x] malloc в mem: first-fit free-list поверх anon_mmap, выравнивание на шестнадцать, заголовки с магией и сегментными полями, free, realloc, calloc, aligned_alloc, malloc_usable_size, коалесция в обе стороны, крупные запросы через munmap ядру; потокобезопасность через sync::Mutex, per-thread cache остаётся на потом
+- [x] setjmp и longjmp: jmp_buf на 32 слова, callee-saved плюс rsp со смещением на непомянутый адрес возврата и сам адрес, обе архитектуры; sigsetjmp с сохранением маски переносится в фазу 6
+- [x] atexit и __cxa_atexit: таблица на 64 слота под sync::Mutex, LIFO-прогон из exit перед exit_group, dso-хэндл хранится
+- [x] abort: SIGABRT себе с сбросом маски, если обработчик вернулся, повторный SIGABRT, код 127 в крайнем случае
+- [x] fmt: vsnprintf-ядро со строками, целыми, hex, octal, указателями, символами, шириной, точностью и паддингом; %f и %g через fixed-point форматтер f64_fixed; процент e и E с экспонентой отложен
+- [x] qsort heapsort-ом без scratch-буфера вовсе, bsearch
+- [x] str-семейство в cstr: strlen, strnlen, memcpy, memmove, memset, memcmp, memchr, strcmp, strncmp, strcpy, strncpy, strchr, strrchr, strstr, strdup и strndup через malloc
+
+Проверка фазы: 16 хост-тестов tests/phase5 (паттерны malloc под четырьмя потоками, LIFO-порядок atexit через pipe и fork, второй raise после обработчика abort, setjmp через три кадра, точные строки vsnprintf), блок t_runtime в selftest на обеих архитектурах. Осталось: hello world на gcc с nostdlib против kurogane и subset libc-test.
+
+## Фаза 6: POSIX и pthread (0.7.0)
+
+- [ ] posix-имена поверх текущих модулей: open, read, write, close, lseek, unlink, mkdir и прочие как тонкие обёртки с errno-слотом, waitpid с разбором статуса
+- [ ] pthread_create, join, detach, self, equal поверх thread; mutex, rwlock, cond, once, barrier поверх futex и sync; pthread_key TSD с деструкторами; attr-структуры с разумными дефолтами
+- [ ] opendir, readdir, closedir поверх getdents64: DIR с буфером и оффсетом, telldir и seekdir через d_off
+- [ ] stdio: FILE с режимами буферизации, flockfile, fprintf, sprintf, snprintf поверх vsnprintf, минимум scanf
+- [ ] getaddrinfo и getnameinfo поверх dns: флаги AI_*, numeric_only, канонизация имени, sockaddr-семейства
+- [ ] gmtime, localtime, mktime, strftime: разбор TZif из /etc/localtime и переменной TZ, переходы на летнее время из таблицы переходов
+- [ ] getpwnam, getgrnam, getpwuid: парсеры /etc/passwd и /etc/group с фиксированным буфером
+- [ ] posix_spawn поверх clone с execve: file_actions на open, close, dup2
+- [ ] sysconf: страницы, процессоры через sched_getaffinity, лимиты через prlimit64
+
+Проверка: pthread-тесты libc-test, программа с opendir, readdir, printf, malloc, getaddrinfo на обеих архитектурах, дифф против glibc по списку фазы.
+
+## Фаза 7: современные вызовы и libm (0.8.0)
+
+- [ ] statx 332 и newfstatat 262 после поддержки в ядре Silex, дифф-тесты против scripts/compare.sh
+- [ ] io_uring: setup, enter, register, минимальный контур SQ и CQ, accept, read, write через кольца; fallback на epoll там, где ядро старше
+- [ ] pidfd_open, pidfd_send_signal, pidfd_getfd, inotify_init1, inotify_add_watch, memfd_create
+- [ ] libm: sqrt, fabs, ceil, floor, trunc, round через инструкции, exp, log, pow, sin, cos, tan порты из musl (MIT) с атрибуцией, fenv через MXCSR и FPSCR
+- [ ] locale: только C-locale, setlocale и LC_* заглушки без данных
+- [ ] wide-char минимум: wchar_t как u32, mbstowcs и wcstombs по UTF-8
+
+## Фаза 8: прослойка glibc (0.9.0 и 1.0)
+
+Два режима потребления. Первый приоритет у relink: приложения Silex пересобираются против kurogane и работают. Второй режим pretend: бинари, собранные против glibc, запускаются без пересборки.
+
+Режим relink:
+
+- [ ] крейт compat поверх kurogane: POSIX-сигнатуры из фазы 6 уже есть, compat собирает их в одну статическую библиотеку с libc-раскладкой символов, линковка gcc с nostdlib и kurogane_compat
+
+Режим pretend:
+
+- [ ] сборка libc.so.6 с версионными символами: версии GLIBC_2.2.5 на x86_64, GLIBC_2.17 на aarch64, через version script и .symver; экспорт malloc, free, printf, pthread_create, __errno_location, str-семейства и прочего по списку ABI-диффа
+- [ ] __libc_start_main с сигнатурой glibc: main, argc, argv, init, fini, rtld_fini, stack_end, вызов __libc_csu_init
+- [ ] errno-слот в TLS по оффсету glibc, экспорт __errno_location и h_errno
+- [ ] ELF-путь: PT_INTERP на свой минимальный ld.so, который мапит libc.so.6 и передаёт управление; scripts/patch-interp.sh патчит интерп-путь в бинарях; пути интерпа /lib64/ld-linux-x86-64.so.2 и /lib/ld-linux-aarch64.so.1
+- [ ] dlopen и dlsym: заглушки с ENOSYS на первом шаге, потом lazy-binding для простых .so
+- [ ] IFUNC-резолверы отложены: memcpy и строковые остаются PLT-простыми, скорость добирается позже
+- [ ] scripts/abi-diff.sh: nm -D против эталонного glibc, таблица отсутствующих символов возвращается в этот список
+- [ ] conformance: subset libc-test на нашем libc.so.6, предсобранные динамические C-бинари x86_64 и aarch64 нативно и под qemu
+
+Правила фазы 8:
+
+1. Порядок внедрения: статические бинари, потом динамические без TLS-релокаций, потом с TLS, потом C++ с __cxa_guard.
+2. Совместимость подтверждается прогоном бинаря, каждый экспорт подтверждается в отдельности.
+3. Сабсет объявляется публично: NSS, iconv, gconv, locale-данные не реализуются, бинари с ними получают честную ошибку загрузки.
 
 ## Правила развития
 
 1. API до 1.0 растёт только additive: ничего не переименовывать и не менять сигнатуры, чтобы Silex переключался без боли.
-2. Никакого std и alloc: память под свои нужды получает пользователь через mem.
+2. Никакого std и alloc в ядре библиотеки: память под свои нужды получает пользователь через mem, malloc фазы 5 живёт в mem отдельным слоем поверх anon_mmap.
 3. Ошибка всегда Result и Errno, паника в API запрещена.
 4. Каждый системный вызов это x86_64 Linux ABI: свойство проверяется тестами на настоящем Linux, это же тест совместимости Silex.
 5. Код без комментариев: имена говорят сами, ABI-контракты описаны в ROADMAP и rustdoc-генерируемой документации.
 6. Новые номера системных вызовов берутся из таблицы x86_64: перед добавлением проверяются тестом на хосте.
+7. Прослойка совместимости это отдельный крейт поверх kurogane: символы POSIX и glibc не попадают в основную библиотеку.
+8. Каждая ABI-деталь фазы 8 берётся из эталонного glibc и подтверждается разбором бинаря, памятью проверка ABI запрещена.

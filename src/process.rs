@@ -1,5 +1,112 @@
 use crate::errno::Errno;
 use crate::sys::{self, nr};
+use core::sync::atomic::{AtomicU32, Ordering};
+
+pub const ATEXIT_MAX: usize = 64;
+
+#[derive(Clone, Copy)]
+struct AtexitSlot {
+    f: usize,
+    arg: usize,
+    cxa: u32,
+}
+
+struct AtexitTable {
+    slots: [AtexitSlot; ATEXIT_MAX],
+    count: usize,
+    over: u32,
+}
+
+unsafe impl Send for AtexitTable {}
+
+impl AtexitTable {
+    const fn new() -> AtexitTable {
+        AtexitTable {
+            slots: [AtexitSlot {
+                f: 0,
+                arg: 0,
+                cxa: 0,
+            }; ATEXIT_MAX],
+            count: 0,
+            over: 0,
+        }
+    }
+}
+
+static ATEXIT: crate::sync::Mutex<AtexitTable> = crate::sync::Mutex::new(AtexitTable::new());
+
+pub fn atexit(f: extern "C" fn()) -> Result<(), Errno> {
+    register(f as usize, 0, 0)
+}
+
+pub fn __cxa_atexit(f: extern "C" fn(*mut u8), arg: *mut u8, _dso: *mut u8) -> Result<(), Errno> {
+    register(f as usize, arg as usize, 1)
+}
+
+fn register(f: usize, arg: usize, cxa: u32) -> Result<(), Errno> {
+    if f == 0 {
+        return Err(crate::errno::EINVAL);
+    }
+    let mut t = ATEXIT.lock();
+    if t.count >= ATEXIT_MAX {
+        t.over += 1;
+        return Err(crate::errno::ENOMEM);
+    }
+    let i = t.count;
+    t.slots[i] = AtexitSlot { f, arg, cxa };
+    t.count = i + 1;
+    Ok(())
+}
+
+fn run_exit_handlers() {
+    loop {
+        let slot = {
+            let mut t = ATEXIT.lock();
+            if t.count == 0 {
+                None
+            } else {
+                t.count -= 1;
+                Some(t.slots[t.count])
+            }
+        };
+        let s = match slot {
+            Some(s) => s,
+            None => break,
+        };
+        unsafe {
+            if s.cxa == 1 {
+                let f: extern "C" fn(*mut u8) = core::mem::transmute(s.f);
+                f(s.arg as *mut u8);
+            } else {
+                let f: extern "C" fn() = core::mem::transmute(s.f);
+                f();
+            }
+        }
+    }
+}
+
+pub fn abort() -> ! {
+    unsafe {
+        let _ = crate::signal::sigprocmask(crate::signal::SIG_SETMASK, Some(0), None);
+        let _ = crate::signal::kill(getpid() as i32, crate::signal::SIGABRT);
+        let act = crate::signal::SigAction::dfl();
+        let _ = crate::signal::sigaction(crate::signal::SIGABRT, &act, None);
+        let _ = crate::signal::kill(getpid() as i32, crate::signal::SIGABRT);
+    }
+    exit(127)
+}
+
+static ABORTING: AtomicU32 = AtomicU32::new(0);
+
+pub fn exit(code: i32) -> ! {
+    if ABORTING.swap(1, Ordering::AcqRel) == 0 {
+        run_exit_handlers();
+    }
+    unsafe { sys::syscall1(nr::EXIT_GROUP, code as usize) };
+    loop {
+        core::hint::spin_loop();
+    }
+}
 
 pub fn getpid() -> u32 {
     let ret = unsafe { sys::syscall0(nr::GETPID) };
@@ -41,15 +148,19 @@ pub fn sethostname(name: &[u8]) -> Result<(), Errno> {
     sys::cvt(ret).map(|_| ())
 }
 
-pub fn exit(code: i32) -> ! {
-    unsafe { sys::syscall1(nr::EXIT_GROUP, code as usize) };
-    loop {
-        core::hint::spin_loop();
+#[cfg(target_arch = "x86_64")]
+pub unsafe fn fork() -> Result<u32, Errno> {
+    let ret = unsafe { sys::syscall0(nr::FORK) };
+    if ret == 0 {
+        Ok(0)
+    } else {
+        sys::cvt(ret).map(|v| v as u32)
     }
 }
 
+#[cfg(target_arch = "aarch64")]
 pub unsafe fn fork() -> Result<u32, Errno> {
-    let ret = unsafe { sys::syscall0(nr::FORK) };
+    let ret = unsafe { sys::syscall5(nr::CLONE, 17, 0, 0, 0, 0) };
     if ret == 0 {
         Ok(0)
     } else {

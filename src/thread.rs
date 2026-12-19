@@ -29,6 +29,7 @@ pub const THREAD_FLAGS: usize = CLONE_VM
     | CLONE_CHILD_SETTID
     | CLONE_CHILD_CLEARTID;
 
+#[cfg(target_arch = "x86_64")]
 core::arch::global_asm!(
     ".text",
     ".globl __kurogane_thread_entry",
@@ -37,10 +38,12 @@ core::arch::global_asm!(
     "push r14",
     "mov rbx, rdi",
     "movzx r14d, byte ptr [rbx + 28]",
+    "mov r15, [rbx + 32]",
+    "mov rbp, [rbx + 40]",
+    "mov r12, [rbx + 48]",
     "mov rdi, [rbx + 8]",
     "call qword ptr [rbx]",
     "mov [rbx + 16], eax",
-    "mov edi, eax",
     "mov dword ptr [rbx + 20], 1",
     "lea rdi, [rbx + 20]",
     "mov esi, 129",
@@ -49,10 +52,10 @@ core::arch::global_asm!(
     "xor r8d, r8d",
     "mov eax, 202",
     "syscall",
-    "cmp dword ptr [rbx + 48], 0",
+    "cmp r12d, 0",
     "je 3f",
-    "mov rdi, [rbx + 32]",
-    "mov rsi, [rbx + 40]",
+    "mov rdi, r15",
+    "mov rsi, rbp",
     "mov eax, 11",
     "syscall",
     "3:",
@@ -85,6 +88,74 @@ core::arch::global_asm!(
     "jnz 5f",
     "mov rdi, rdx",
     "jmp __kurogane_thread_entry",
+    "5:",
+    "ret",
+);
+
+#[cfg(target_arch = "aarch64")]
+core::arch::global_asm!(
+    ".text",
+    ".globl __kurogane_thread_entry",
+    "__kurogane_thread_entry:",
+    "stp x19, x20, [sp, #-16]!",
+    "stp x21, x22, [sp, #-16]!",
+    "stp x23, x24, [sp, #-16]!",
+    "stp x25, xzr, [sp, #-16]!",
+    "mov x19, x0",
+    "ldr w22, [x19, #28]",
+    "ldr x23, [x19, #32]",
+    "ldr x24, [x19, #40]",
+    "ldr x25, [x19, #48]",
+    "ldr x20, [x19, #8]",
+    "ldr x21, [x19, #0]",
+    "mov x0, x20",
+    "blr x21",
+    "str w0, [x19, #16]",
+    "mov w1, #1",
+    "str w1, [x19, #20]",
+    "add x0, x19, #20",
+    "mov w1, #129",
+    "mov x2, #2147483647",
+    "mov x3, xzr",
+    "mov x4, xzr",
+    "mov x5, xzr",
+    "mov x8, #98",
+    "svc #0",
+    "cbz x25, 3f",
+    "mov x0, x23",
+    "mov x1, x24",
+    "mov x8, #215",
+    "svc #0",
+    "3:",
+    "cbz w22, 4f",
+    "mov x0, x19",
+    "mov x1, #4096",
+    "mov x8, #215",
+    "svc #0",
+    "4:",
+    "mov x0, xzr",
+    "mov x8, #93",
+    "svc #0",
+    "brk #0",
+    ".globl __kurogane_clone",
+    "__kurogane_clone:",
+    "mov x6, x3",
+    "mov x3, x4",
+    "mov x4, x6",
+    "mov x8, #220",
+    "svc #0",
+    "cbnz x0, 1f",
+    "mov x0, x5",
+    "b __kurogane_thread_entry",
+    "1:",
+    "ret",
+    ".globl __kurogane_clone3",
+    "__kurogane_clone3:",
+    "mov x8, #435",
+    "svc #0",
+    "cbnz x0, 5f",
+    "mov x0, x2",
+    "b __kurogane_thread_entry",
     "5:",
     "ret",
 );
@@ -173,6 +244,10 @@ impl Thread {
         let total = TLS_SIZE + GUARD_SIZE + DEFAULT_STACK_SIZE;
         let base = mem::anon_mmap(total, mem::PROT_READ | mem::PROT_WRITE)?;
         let ctx = mem::anon_mmap(CTX_PAGE_SIZE, mem::PROT_READ | mem::PROT_WRITE)?;
+        unsafe {
+            (base as *mut crate::errno::TlsBlock)
+                .write(crate::errno::TlsBlock::init_at(base as usize));
+        }
         let r = unsafe {
             let _ = mem::mprotect(base.add(TLS_SIZE), GUARD_SIZE, mem::PROT_NONE);
             let stack_base = base.add(TLS_SIZE + GUARD_SIZE);
@@ -203,6 +278,10 @@ impl Thread {
         let total = TLS_SIZE + GUARD_SIZE + DEFAULT_STACK_SIZE;
         let base = mem::anon_mmap(total, mem::PROT_READ | mem::PROT_WRITE)?;
         let ctx = mem::anon_mmap(CTX_PAGE_SIZE, mem::PROT_READ | mem::PROT_WRITE)?;
+        unsafe {
+            (base as *mut crate::errno::TlsBlock)
+                .write(crate::errno::TlsBlock::init_at(base as usize));
+        }
         let r = unsafe {
             let _ = mem::mprotect(base.add(TLS_SIZE), GUARD_SIZE, mem::PROT_NONE);
             let stack_base = base.add(TLS_SIZE + GUARD_SIZE);
@@ -290,7 +369,10 @@ impl Thread {
             });
             let tid_arg = &mut (*ctx).tid as *mut AtomicI32 as usize;
             let stack_top = (stack_base as usize + len) & !15usize;
+            #[cfg(target_arch = "x86_64")]
             let slot = stack_top - 8;
+            #[cfg(target_arch = "aarch64")]
+            let slot = stack_top - 16;
             let mut flags = THREAD_FLAGS;
             let tls_arg = if !tls.is_null() {
                 flags |= CLONE_SETTLS;
@@ -353,4 +435,27 @@ impl Thread {
 pub fn gettid() -> i32 {
     let ret = unsafe { sys::syscall0(nr::GETTID) };
     ret as i32
+}
+
+pub struct MainTls(core::cell::UnsafeCell<crate::errno::TlsBlock>);
+
+unsafe impl Send for MainTls {}
+unsafe impl Sync for MainTls {}
+
+pub static MAIN_TLS: MainTls = MainTls(core::cell::UnsafeCell::new(crate::errno::TlsBlock::new()));
+
+pub fn init_main_tls() -> Result<(), Errno> {
+    let addr = MAIN_TLS.0.get();
+    unsafe {
+        (*addr) = crate::errno::TlsBlock::init_at(addr as usize);
+        #[cfg(target_arch = "x86_64")]
+        {
+            const ARCH_SET_FS: usize = 1002;
+            let ret = sys::syscall2(nr::ARCH_PRCTL, ARCH_SET_FS, addr as usize);
+            sys::cvt(ret)?;
+        }
+        #[cfg(target_arch = "aarch64")]
+        core::arch::asm!("msr tpidr_el0, {}", in(reg) addr);
+    }
+    Ok(())
 }

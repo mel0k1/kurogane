@@ -1,4 +1,5 @@
 use core::fmt;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Errno(pub u32);
@@ -237,4 +238,93 @@ impl From<Errno> for u32 {
     fn from(e: Errno) -> u32 {
         e.0
     }
+}
+
+pub const TLS_MAGIC: usize = 0x4B54_4C53;
+
+#[repr(C)]
+pub struct TlsBlock {
+    pub self_ptr: usize,
+    pub magic: usize,
+    pub errno: i32,
+    pub pad: u32,
+}
+
+impl core::default::Default for TlsBlock {
+    fn default() -> TlsBlock {
+        TlsBlock::new()
+    }
+}
+
+impl TlsBlock {
+    pub const fn new() -> TlsBlock {
+        TlsBlock {
+            self_ptr: 0,
+            magic: 0,
+            errno: 0,
+            pad: 0,
+        }
+    }
+
+    pub const fn init_at(addr: usize) -> TlsBlock {
+        TlsBlock {
+            self_ptr: addr,
+            magic: TLS_MAGIC,
+            errno: 0,
+            pad: 0,
+        }
+    }
+}
+
+static TLS_MODE: AtomicU32 = AtomicU32::new(0);
+
+pub fn fallback_addr() -> *mut i32 {
+    core::ptr::addr_of_mut!(FALLBACK_ERRNO)
+}
+
+pub fn tls_disable() {
+    TLS_MODE.store(1, Ordering::Relaxed);
+}
+
+#[cfg(target_arch = "x86_64")]
+pub fn thread_ptr() -> usize {
+    if TLS_MODE.load(Ordering::Relaxed) == 1 {
+        return 0;
+    }
+    let v: usize;
+    unsafe { core::arch::asm!("mov {}, fs:0", out(reg) v) };
+    v
+}
+
+#[cfg(target_arch = "aarch64")]
+pub fn thread_ptr() -> usize {
+    if TLS_MODE.load(Ordering::Relaxed) == 1 {
+        return 0;
+    }
+    let v: usize;
+    unsafe { core::arch::asm!("mrs {}, tpidr_el0", out(reg) v) };
+    v
+}
+
+pub fn errno_location() -> *mut i32 {
+    let tp = thread_ptr();
+    if tp != 0 {
+        let b = tp as *mut TlsBlock;
+        unsafe {
+            if (*b).self_ptr == tp && (*b).magic == TLS_MAGIC {
+                return core::ptr::addr_of_mut!((*b).errno);
+            }
+        }
+    }
+    core::ptr::addr_of_mut!(FALLBACK_ERRNO)
+}
+
+static mut FALLBACK_ERRNO: i32 = 0;
+
+pub fn get_errno() -> i32 {
+    unsafe { core::ptr::read_volatile(errno_location()) }
+}
+
+pub fn set_errno(e: Errno) {
+    unsafe { core::ptr::write_volatile(errno_location(), e.0 as i32) };
 }

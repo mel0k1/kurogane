@@ -49,12 +49,22 @@ pub const SA_NODEFER: u64 = 0x4000_0000;
 pub const SIG_DFL: usize = 0;
 pub const SIG_IGN: usize = 1;
 
+#[cfg(target_arch = "x86_64")]
 global_asm!(
     ".text",
     ".globl __kurogane_sigreturn",
     "__kurogane_sigreturn:",
     "mov eax, 15",
     "syscall",
+);
+
+#[cfg(target_arch = "aarch64")]
+global_asm!(
+    ".text",
+    ".globl __kurogane_sigreturn",
+    "__kurogane_sigreturn:",
+    "mov x8, 139",
+    "svc #0",
 );
 
 unsafe extern "C" {

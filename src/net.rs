@@ -478,15 +478,38 @@ pub struct PollFd {
 }
 
 pub fn poll(fds: &mut [PollFd], timeout_ms: i32) -> Result<usize, Errno> {
-    let r = unsafe {
+    if fds.is_empty() {
+        return Ok(0);
+    }
+    #[cfg(target_arch = "x86_64")]
+    let ret = unsafe {
         sys::syscall3(
-            sys::nr::POLL,
+            nr::POLL,
             fds.as_mut_ptr() as usize,
             fds.len(),
             timeout_ms as isize as usize,
         )
     };
-    sys::cvt(r)
+    #[cfg(target_arch = "aarch64")]
+    let ret = unsafe {
+        let mut ts = crate::time::Timespec { sec: 0, nsec: 0 };
+        let ts_ptr = if timeout_ms < 0 {
+            0
+        } else {
+            ts.sec = (timeout_ms / 1000) as i64;
+            ts.nsec = ((timeout_ms % 1000) * 1_000_000) as i64;
+            &mut ts as *mut crate::time::Timespec as usize
+        };
+        sys::syscall5(
+            nr::PPOLL,
+            fds.as_mut_ptr() as usize,
+            fds.len(),
+            ts_ptr,
+            0,
+            0,
+        )
+    };
+    sys::cvt(ret)
 }
 
 pub const IP_ADD_MEMBERSHIP: i32 = 35;
@@ -802,4 +825,82 @@ pub fn inet_ntop6(addr: &[u8; 16], buf: &mut [u8]) -> Option<usize> {
         k += 1;
     }
     Some(n)
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Timeval {
+    pub sec: i64,
+    pub usec: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Ucred {
+    pub pid: i32,
+    pub uid: u32,
+    pub gid: u32,
+}
+
+pub fn sock_set_rcvtimeo(fd: Fd, tv: &Timeval) -> Result<(), Errno> {
+    setsockopt(
+        fd,
+        SOL_SOCKET,
+        SO_RCVTIMEO,
+        tv as *const Timeval as *const u8,
+        16,
+    )
+}
+
+pub fn sock_get_rcvtimeo(fd: Fd) -> Result<Timeval, Errno> {
+    let mut tv = Timeval { sec: 0, usec: 0 };
+    let mut len: u32 = 16;
+    getsockopt(
+        fd,
+        SOL_SOCKET,
+        SO_RCVTIMEO,
+        &mut tv as *mut Timeval as *mut u8,
+        &mut len,
+    )?;
+    Ok(tv)
+}
+
+pub fn sock_set_sndtimeo(fd: Fd, tv: &Timeval) -> Result<(), Errno> {
+    setsockopt(
+        fd,
+        SOL_SOCKET,
+        SO_SNDTIMEO,
+        tv as *const Timeval as *const u8,
+        16,
+    )
+}
+
+pub fn sock_get_sndtimeo(fd: Fd) -> Result<Timeval, Errno> {
+    let mut tv = Timeval { sec: 0, usec: 0 };
+    let mut len: u32 = 16;
+    getsockopt(
+        fd,
+        SOL_SOCKET,
+        SO_SNDTIMEO,
+        &mut tv as *mut Timeval as *mut u8,
+        &mut len,
+    )?;
+    Ok(tv)
+}
+
+pub fn sock_get_peercrid(fd: Fd) -> Result<Ucred, Errno> {
+    let mut uc = Ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len: u32 = 12;
+    getsockopt(
+        fd,
+        SOL_SOCKET,
+        SO_PEERCRED,
+        &mut uc as *mut Ucred as *mut u8,
+        &mut len,
+    )?;
+    Ok(uc)
 }

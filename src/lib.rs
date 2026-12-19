@@ -1,6 +1,7 @@
 #![no_std]
 
 pub mod bufio;
+pub mod cstr;
 pub mod dns;
 pub mod env;
 pub mod epoll;
@@ -10,8 +11,10 @@ pub mod fmt;
 pub mod fs;
 pub mod futex;
 pub mod io;
+pub mod jmp;
 pub mod mem;
 pub mod net;
+pub mod netlink;
 pub mod path;
 pub mod process;
 pub mod rand;
@@ -26,4 +29,4 @@ pub mod time;
 pub mod timerfd;
 pub mod uname;
 
-pub const VERSION: &str = "0.4.0";
+pub const VERSION: &str = "0.6.0";

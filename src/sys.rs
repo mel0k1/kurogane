@@ -4,6 +4,7 @@ use crate::errno::Errno;
 
 pub type Raw = isize;
 
+#[cfg(target_arch = "x86_64")]
 pub mod nr {
     pub const READ: usize = 0;
     pub const WRITE: usize = 1;
@@ -117,9 +118,128 @@ pub mod nr {
     pub const SIGNALFD4: usize = 289;
 }
 
+#[cfg(target_arch = "aarch64")]
+pub mod nr {
+    pub const READ: usize = 63;
+    pub const WRITE: usize = 64;
+    pub const OPEN: usize = 56;
+    pub const CLOSE: usize = 57;
+    pub const STAT: usize = 79;
+    pub const FSTAT: usize = 80;
+    pub const LSTAT: usize = 79;
+    pub const POLL: usize = 73;
+    pub const PPOLL: usize = 73;
+    pub const LSEEK: usize = 62;
+    pub const MMAP: usize = 222;
+    pub const MPROTECT: usize = 226;
+    pub const MUNMAP: usize = 215;
+    pub const BRK: usize = 214;
+    pub const MSYNC: usize = 227;
+    pub const MADVISE: usize = 233;
+    pub const RT_SIGACTION: usize = 134;
+    pub const RT_SIGPROCMASK: usize = 135;
+    pub const RT_SIGRETURN: usize = 139;
+    pub const SIGALTSTACK: usize = 132;
+    pub const IOCTL: usize = 29;
+    pub const PREAD: usize = 67;
+    pub const PWRITE: usize = 68;
+    pub const READV: usize = 65;
+    pub const WRITEV: usize = 66;
+    pub const PIPE: usize = 59;
+    pub const PIPE2: usize = 59;
+    pub const DUP: usize = 23;
+    pub const DUP2: usize = 24;
+    pub const DUP3: usize = 24;
+    pub const FCNTL: usize = 25;
+    pub const NANOSLEEP: usize = 101;
+    pub const GETPID: usize = 172;
+    pub const GETPPID: usize = 173;
+    pub const GETUID: usize = 174;
+    pub const GETEUID: usize = 175;
+    pub const GETGID: usize = 176;
+    pub const GETEGID: usize = 177;
+    pub const GETTID: usize = 178;
+    pub const SOCKET: usize = 198;
+    pub const SOCKETPAIR: usize = 199;
+    pub const BIND: usize = 200;
+    pub const LISTEN: usize = 201;
+    pub const ACCEPT: usize = 202;
+    pub const CONNECT: usize = 203;
+    pub const SENDTO: usize = 206;
+    pub const RECVFROM: usize = 207;
+    pub const SENDMSG: usize = 211;
+    pub const RECVMSG: usize = 212;
+    pub const SHUTDOWN: usize = 210;
+    pub const GETSOCKNAME: usize = 204;
+    pub const GETPEERNAME: usize = 205;
+    pub const SETSOCKOPT: usize = 208;
+    pub const GETSOCKOPT: usize = 209;
+    pub const ACCEPT4: usize = 242;
+    pub const FORK: usize = 220;
+    pub const CLONE: usize = 220;
+    pub const CLONE3: usize = 435;
+    pub const EXECVE: usize = 221;
+    pub const EXIT: usize = 93;
+    pub const EXIT_GROUP: usize = 94;
+    pub const WAIT4: usize = 260;
+    pub const KILL: usize = 129;
+    pub const TGKILL: usize = 131;
+    pub const UNAME: usize = 160;
+    pub const SETHOSTNAME: usize = 161;
+    pub const GETCWD: usize = 17;
+    pub const CHDIR: usize = 49;
+    pub const FCHDIR: usize = 50;
+    pub const MKDIR: usize = 34;
+    pub const MKDIRAT: usize = 34;
+    pub const UNLINK: usize = 35;
+    pub const UNLINKAT: usize = 35;
+    pub const RMDIR: usize = 35;
+    pub const SYMLINK: usize = 36;
+    pub const SYMLINKAT: usize = 36;
+    pub const LINK: usize = 37;
+    pub const LINKAT: usize = 37;
+    pub const RENAME: usize = 38;
+    pub const RENAMEAT: usize = 38;
+    pub const CHMOD: usize = 53;
+    pub const FCHMODAT: usize = 53;
+    pub const FCHMOD: usize = 52;
+    pub const READLINK: usize = 78;
+    pub const READLINKAT: usize = 78;
+    pub const NEWFSTATAT: usize = 79;
+    pub const STATX: usize = 291;
+    pub const OPENAT: usize = 56;
+    pub const GETTIMEOFDAY: usize = 169;
+    pub const GETDENTS64: usize = 61;
+    pub const FACCESSAT: usize = 48;
+    pub const PIVOT_ROOT: usize = 41;
+    pub const CHROOT: usize = 51;
+    pub const MOUNT: usize = 40;
+    pub const UMOUNT2: usize = 39;
+    pub const SYNC: usize = 81;
+    pub const STATFS: usize = 43;
+    pub const REBOOT: usize = 142;
+    pub const SETPGID: usize = 154;
+    pub const SETSID: usize = 157;
+    pub const SET_TID_ADDRESS: usize = 96;
+    pub const FUTEX: usize = 98;
+    pub const CLOCK_GETTIME: usize = 113;
+    pub const CLOCK_GETRES: usize = 114;
+    pub const CLOCK_NANOSLEEP: usize = 115;
+    pub const EPOLL_CREATE1: usize = 20;
+    pub const EPOLL_CTL: usize = 21;
+    pub const EPOLL_PWAIT: usize = 22;
+    pub const EVENTFD2: usize = 19;
+    pub const SIGNALFD4: usize = 74;
+    pub const TIMERFD_CREATE: usize = 85;
+    pub const TIMERFD_SETTIME: usize = 86;
+    pub const TIMERFD_GETTIME: usize = 87;
+    pub const GETRANDOM: usize = 278;
+}
+
 pub const ERRNO_MAX: Raw = -4095;
 
 #[inline]
+#[cfg(target_arch = "x86_64")]
 pub unsafe fn syscall0(n: usize) -> Raw {
     let ret: Raw;
     unsafe {
@@ -135,6 +255,7 @@ pub unsafe fn syscall0(n: usize) -> Raw {
 }
 
 #[inline]
+#[cfg(target_arch = "x86_64")]
 pub unsafe fn syscall1(n: usize, a1: usize) -> Raw {
     let ret: Raw;
     unsafe {
@@ -151,6 +272,7 @@ pub unsafe fn syscall1(n: usize, a1: usize) -> Raw {
 }
 
 #[inline]
+#[cfg(target_arch = "x86_64")]
 pub unsafe fn syscall2(n: usize, a1: usize, a2: usize) -> Raw {
     let ret: Raw;
     unsafe {
@@ -168,6 +290,7 @@ pub unsafe fn syscall2(n: usize, a1: usize, a2: usize) -> Raw {
 }
 
 #[inline]
+#[cfg(target_arch = "x86_64")]
 pub unsafe fn syscall3(n: usize, a1: usize, a2: usize, a3: usize) -> Raw {
     let ret: Raw;
     unsafe {
@@ -186,6 +309,7 @@ pub unsafe fn syscall3(n: usize, a1: usize, a2: usize, a3: usize) -> Raw {
 }
 
 #[inline]
+#[cfg(target_arch = "x86_64")]
 pub unsafe fn syscall4(n: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> Raw {
     let ret: Raw;
     unsafe {
@@ -205,6 +329,7 @@ pub unsafe fn syscall4(n: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> 
 }
 
 #[inline]
+#[cfg(target_arch = "x86_64")]
 pub unsafe fn syscall5(n: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize) -> Raw {
     let ret: Raw;
     unsafe {
@@ -232,6 +357,170 @@ pub fn cvt(ret: Raw) -> Result<usize, Errno> {
     }
 }
 
+#[inline]
+#[cfg(target_arch = "aarch64")]
+#[inline]
+pub unsafe fn syscall0(n: usize) -> Raw {
+    let ret: Raw;
+    unsafe {
+        asm!(
+            "svc #0",
+            inlateout("x0") 0usize => ret,
+            in("x8") n,
+            out("x1") _,
+            out("x2") _,
+            out("x3") _,
+            out("x4") _,
+            out("x5") _,
+            out("x6") _,
+            out("x7") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[cfg(target_arch = "aarch64")]
+#[inline]
+pub unsafe fn syscall1(n: usize, a1: usize) -> Raw {
+    let ret: Raw;
+    unsafe {
+        asm!(
+            "svc #0",
+            inlateout("x0") a1 => ret,
+            in("x8") n,
+            out("x1") _,
+            out("x2") _,
+            out("x3") _,
+            out("x4") _,
+            out("x5") _,
+            out("x6") _,
+            out("x7") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[cfg(target_arch = "aarch64")]
+#[inline]
+pub unsafe fn syscall2(n: usize, a1: usize, a2: usize) -> Raw {
+    let ret: Raw;
+    unsafe {
+        asm!(
+            "svc #0",
+            inlateout("x0") a1 => ret,
+            inlateout("x1") a2 => _,
+            in("x8") n,
+            out("x2") _,
+            out("x3") _,
+            out("x4") _,
+            out("x5") _,
+            out("x6") _,
+            out("x7") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[cfg(target_arch = "aarch64")]
+#[inline]
+pub unsafe fn syscall3(n: usize, a1: usize, a2: usize, a3: usize) -> Raw {
+    let ret: Raw;
+    unsafe {
+        asm!(
+            "svc #0",
+            inlateout("x0") a1 => ret,
+            inlateout("x1") a2 => _,
+            inlateout("x2") a3 => _,
+            in("x8") n,
+            out("x3") _,
+            out("x4") _,
+            out("x5") _,
+            out("x6") _,
+            out("x7") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[cfg(target_arch = "aarch64")]
+#[inline]
+pub unsafe fn syscall4(n: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> Raw {
+    let ret: Raw;
+    unsafe {
+        asm!(
+            "svc #0",
+            inlateout("x0") a1 => ret,
+            inlateout("x1") a2 => _,
+            inlateout("x2") a3 => _,
+            inlateout("x3") a4 => _,
+            in("x8") n,
+            out("x4") _,
+            out("x5") _,
+            out("x6") _,
+            out("x7") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[cfg(target_arch = "aarch64")]
+#[inline]
+pub unsafe fn syscall5(n: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize) -> Raw {
+    let ret: Raw;
+    unsafe {
+        asm!(
+            "svc #0",
+            inlateout("x0") a1 => ret,
+            inlateout("x1") a2 => _,
+            inlateout("x2") a3 => _,
+            inlateout("x3") a4 => _,
+            inlateout("x4") a5 => _,
+            in("x8") n,
+            out("x5") _,
+            out("x6") _,
+            out("x7") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[cfg(target_arch = "aarch64")]
+#[inline]
+pub unsafe fn syscall6(
+    n: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
+) -> Raw {
+    let ret: Raw;
+    unsafe {
+        asm!(
+            "svc #0",
+            inlateout("x0") a1 => ret,
+            inlateout("x1") a2 => _,
+            inlateout("x2") a3 => _,
+            inlateout("x3") a4 => _,
+            inlateout("x4") a5 => _,
+            inlateout("x5") a6 => _,
+            in("x8") n,
+            out("x6") _,
+            out("x7") _,
+            options(nostack)
+        );
+    }
+    ret
+}
+
+#[cfg(target_arch = "x86_64")]
 #[inline]
 pub unsafe fn syscall6(
     n: usize,

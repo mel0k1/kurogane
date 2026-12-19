@@ -105,9 +105,20 @@ pub fn lseek(fd: Fd, off: i64, whence: i32) -> Result<i64, Errno> {
 }
 
 pub fn open(path: &[u8], flags: i32, mode: u32) -> Result<Fd, Errno> {
+    #[cfg(target_arch = "x86_64")]
     let ret = unsafe {
         sys::syscall3(
             nr::OPEN,
+            path.as_ptr() as usize,
+            flags as usize,
+            mode as usize,
+        )
+    };
+    #[cfg(target_arch = "aarch64")]
+    let ret = unsafe {
+        sys::syscall4(
+            nr::OPEN,
+            (-100i64) as usize,
             path.as_ptr() as usize,
             flags as usize,
             mode as usize,
@@ -127,7 +138,10 @@ pub fn dup(fd: Fd) -> Result<Fd, Errno> {
 }
 
 pub fn dup2(old: Fd, new: Fd) -> Result<Fd, Errno> {
+    #[cfg(target_arch = "x86_64")]
     let ret = unsafe { sys::syscall2(nr::DUP2, old.0 as usize, new.0 as usize) };
+    #[cfg(target_arch = "aarch64")]
+    let ret = unsafe { sys::syscall3(nr::DUP3, old.0 as usize, new.0 as usize, 0) };
     sys::cvt(ret).map(|v| Fd(v as i32))
 }
 

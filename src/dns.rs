@@ -192,7 +192,7 @@ fn skip_name(buf: &[u8], mut i: usize) -> Option<usize> {
 }
 
 fn parse_addr(buf: &[u8], qlen: usize, qtype: u16) -> Option<([u8; 16], u32)> {
-    if qlen < 12 || buf[3] & 0x0F != 0 {
+    if qlen < 12 || qlen > buf.len() || buf[3] & 0x0F != 0 {
         return None;
     }
     let want = match qtype {
@@ -245,7 +245,7 @@ fn skip_rrs(buf: &[u8], mut i: usize, count: usize) -> Option<usize> {
 }
 
 pub fn soa_neg_ttl(buf: &[u8], qlen: usize) -> Option<u32> {
-    if qlen < 12 {
+    if qlen < 12 || qlen > buf.len() {
         return None;
     }
     let an = u16::from_be_bytes([buf[6], buf[7]]) as usize;

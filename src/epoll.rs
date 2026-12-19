@@ -63,6 +63,7 @@ pub fn wait(epfd: Fd, events: &mut [Event], timeout_ms: i32) -> Result<usize, Er
     if events.is_empty() {
         return Ok(0);
     }
+    #[cfg(target_arch = "x86_64")]
     let ret = unsafe {
         sys::syscall4(
             nr::EPOLL_WAIT,
@@ -70,6 +71,18 @@ pub fn wait(epfd: Fd, events: &mut [Event], timeout_ms: i32) -> Result<usize, Er
             events.as_mut_ptr() as usize,
             events.len(),
             timeout_ms as isize as usize,
+        )
+    };
+    #[cfg(target_arch = "aarch64")]
+    let ret = unsafe {
+        sys::syscall6(
+            nr::EPOLL_PWAIT,
+            epfd.0 as usize,
+            events.as_mut_ptr() as usize,
+            events.len(),
+            timeout_ms as isize as usize,
+            0,
+            0,
         )
     };
     sys::cvt(ret)

@@ -22,6 +22,7 @@ pub const RB_POWER_OFF: u32 = 0x4321FEDC;
 pub const RB_SW_SUSPEND: u32 = 0xD000FCE2;
 pub const RB_KEXEC: u32 = 0x45584543;
 
+#[cfg(target_arch = "x86_64")]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Stat {
@@ -45,7 +46,33 @@ pub struct Stat {
     pub unused: [i64; 3],
 }
 
+#[cfg(target_arch = "aarch64")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Stat {
+    pub dev: u64,
+    pub ino: u64,
+    pub mode: u32,
+    pub nlink: u32,
+    pub uid: u32,
+    pub gid: u32,
+    pub rdev: u64,
+    pub pad1: u64,
+    pub size: i64,
+    pub blksize: i32,
+    pub pad2: i32,
+    pub blocks: i64,
+    pub atime: i64,
+    pub atime_ns: i64,
+    pub mtime: i64,
+    pub mtime_ns: i64,
+    pub ctime: i64,
+    pub ctime_ns: i64,
+    pub unused: [u32; 2],
+}
+
 impl Stat {
+    #[cfg(target_arch = "x86_64")]
     pub const fn zeroed() -> Stat {
         Stat {
             dev: 0,
@@ -66,6 +93,31 @@ impl Stat {
             ctime: 0,
             ctime_ns: 0,
             unused: [0; 3],
+        }
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    pub const fn zeroed() -> Stat {
+        Stat {
+            dev: 0,
+            ino: 0,
+            mode: 0,
+            nlink: 0,
+            uid: 0,
+            gid: 0,
+            rdev: 0,
+            pad1: 0,
+            size: 0,
+            blksize: 0,
+            pad2: 0,
+            blocks: 0,
+            atime: 0,
+            atime_ns: 0,
+            mtime: 0,
+            mtime_ns: 0,
+            ctime: 0,
+            ctime_ns: 0,
+            unused: [0; 2],
         }
     }
 
@@ -91,15 +143,43 @@ impl Stat {
 }
 
 pub fn stat(path: &[u8]) -> Result<Stat, Errno> {
-    statx_inner(nr::STAT, path, 0)
+    #[cfg(target_arch = "x86_64")]
+    return statx_inner(nr::STAT, path, 0);
+    #[cfg(target_arch = "aarch64")]
+    newfstatat(path, 0)
+}
+
+#[cfg(target_arch = "aarch64")]
+fn newfstatat(path: &[u8], flags: usize) -> Result<Stat, Errno> {
+    let mut st = Stat::zeroed();
+    let ret = unsafe {
+        sys::syscall4(
+            nr::NEWFSTATAT,
+            (-100i64) as usize,
+            path.as_ptr() as usize,
+            &mut st as *mut Stat as usize,
+            flags,
+        )
+    };
+    sys::cvt(ret)?;
+    Ok(st)
 }
 
 pub fn lstat(path: &[u8]) -> Result<Stat, Errno> {
-    statx_inner(nr::LSTAT, path, 0)
+    #[cfg(target_arch = "x86_64")]
+    return statx_inner(nr::LSTAT, path, 0);
+    #[cfg(target_arch = "aarch64")]
+    newfstatat(path, 0x100)
 }
 
 pub fn utimes_now(path: &[u8]) -> Result<(), Errno> {
+    #[cfg(target_arch = "x86_64")]
     let ret = unsafe { sys::syscall2(nr::UTIMES, path.as_ptr() as usize, 0) };
+    #[cfg(target_arch = "aarch64")]
+    let ret = unsafe {
+        let ts = [crate::time::Timespec { sec: 0, nsec: 0 }; 2];
+        sys::syscall4(88, path.as_ptr() as usize, ts.as_ptr() as usize, 0, 0)
+    };
     sys::cvt(ret).map(|_| ())
 }
 
@@ -110,6 +190,7 @@ pub fn fstat(fd: crate::io::Fd) -> Result<Stat, Errno> {
     Ok(st)
 }
 
+#[cfg(target_arch = "x86_64")]
 fn statx_inner(nrstat: usize, path: &[u8], flags: usize) -> Result<Stat, Errno> {
     let mut st = Stat::zeroed();
     let ret = unsafe {

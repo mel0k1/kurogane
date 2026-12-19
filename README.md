@@ -39,6 +39,7 @@
 | `env` | разбор argc/argv/envp со стека процесса, итераторы, getenv |
 | `net` | сокеты: полный API, poll, SockaddrIn/In6/Un, inet_pton4/inet_ntop4, inet_pton6/inet_ntop6 по RFC 4291, typed-хелперы bind_in/connect_in и прочие |
 | `dns` | резолвер A/AAAA: EDNS0-запросы, TCP-fallback по TC-биту, ID из getrandom, негативные ответы по RFC 2308, кеш с TTL, nameservers из /etc/resolv.conf и /proc/net/pnp |
+| `netlink` | if_nametoindex, if_indextoname, list_links через RTM_GETLINK-дамп на NETLINK_ROUTE |
 | `futex` | FUTEX_WAIT, FUTEX_WAKE, WAIT_BITSET, WAKE_BITSET, CMP_REQUEUE с PRIVATE_FLAG, таймауты |
 | `sync` | Mutex с MutexGuard, Condvar с wait_timeout, RwLock с ReadGuard/WriteGuard, Once, Barrier |
 | `thread` | потоки через clone и clone3: spawn, spawn3 с откатом на clone, spawn_with_stack, join, detach, стек с guard-страницей и TLS-блоком, gettid |
@@ -161,13 +162,34 @@ cargo build --release --examples
 cargo test --target x86_64-unknown-linux-gnu
 ```
 
+Чистый слой без системных вызовов проверяется под miri:
+
+```sh
+cargo +nightly-2026-10-11 miri test --target x86_64-unknown-linux-gnu --test pure
+```
+
+Детерминированный фаззинг парсеров запускается обычным cargo test и повторяем по seeds:
+
+```sh
+cargo test --target x86_64-unknown-linux-gnu --test fuzz
+```
+
+Проверка обеих архитектур: example selftest собирается без std и main, на x86_64 идёт нативно, на aarch64 под qemu-user, который пробрасывает системные вызовы в реальное ядро:
+
+```sh
+cargo build --release --example selftest --target x86_64-unknown-none
+./target/x86_64-unknown-none/release/examples/selftest
+cargo build --release --example selftest --target aarch64-unknown-none
+qemu-aarch64-static ./target/aarch64-unknown-none/release/examples/selftest
+```
+
 ## CI
 
-При каждом пуше: сборка библиотеки и примеров под `x86_64-unknown-none`, интеграционные тесты на Ubuntu против реального ядра, clippy и fmt.
+При каждом пуше: сборка библиотеки и примеров под `x86_64-unknown-none` и `aarch64-unknown-none`, интеграционные тесты на Ubuntu против реального ядра, miri по pure-тестам, selftest на обеих архитектурах с qemu-прогоном, clippy и fmt.
 
 ## Состояние и планы
 
-Текущая версия 0.4.0. Что уже покрыто и куда библиотека растёт, описано в [ROADMAP.md](ROADMAP.md): надёжность и полнота ядра API, futex и потоки, epoll и eventfd, прикладной слой libc-уровня, порт aarch64. До 1.0 API меняется только в сторону добавления.
+Текущая версия 0.6.0. Фаза 5 стартовала: malloc, TLS с errno-слотом, setjmp и longjmp, atexit и abort, vsnprintf-ядро, qsort и str-семейство — на kurogane собирается C-программа без сторонней libc. Путь до полноценной libc описан в [ROADMAP.md](ROADMAP.md) фазами 5-8: рантайм с аллокатором и TLS, POSIX и pthread, современные вызовы и libm, прослойка совместимости с glibc. Прослойка работает в двух режимах: relink для пересборки приложений Silex и pretend в виде libc.so.6 с версионными символами для запуска собранных против glibc бинарей. До 1.0 API меняется только в сторону добавления.
 
 ## Связь с Silex
 
