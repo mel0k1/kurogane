@@ -95,6 +95,8 @@ pub mod nr {
     pub const FCHMODAT: usize = 268;
     pub const FACCESSAT: usize = 269;
     pub const GETDENTS64: usize = 217;
+    pub const SCHED_GETAFFINITY: usize = 204;
+    pub const PRLIMIT64: usize = 302;
     pub const CLOCK_GETTIME: usize = 228;
     pub const EXIT_GROUP: usize = 231;
     pub const EPOLL_WAIT: usize = 232;
@@ -210,6 +212,8 @@ pub mod nr {
     pub const OPENAT: usize = 56;
     pub const GETTIMEOFDAY: usize = 169;
     pub const GETDENTS64: usize = 61;
+    pub const SCHED_GETAFFINITY: usize = 123;
+    pub const PRLIMIT64: usize = 261;
     pub const FACCESSAT: usize = 48;
     pub const PIVOT_ROOT: usize = 41;
     pub const CHROOT: usize = 51;

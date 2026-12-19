@@ -121,17 +121,17 @@
 
 ## Фаза 6: POSIX и pthread (0.7.0)
 
-- [ ] posix-имена поверх текущих модулей: open, read, write, close, lseek, unlink, mkdir и прочие как тонкие обёртки с errno-слотом, waitpid с разбором статуса
-- [ ] pthread_create, join, detach, self, equal поверх thread; mutex, rwlock, cond, once, barrier поверх futex и sync; pthread_key TSD с деструкторами; attr-структуры с разумными дефолтами
-- [ ] opendir, readdir, closedir поверх getdents64: DIR с буфером и оффсетом, telldir и seekdir через d_off
-- [ ] stdio: FILE с режимами буферизации, flockfile, fprintf, sprintf, snprintf поверх vsnprintf, минимум scanf
-- [ ] getaddrinfo и getnameinfo поверх dns: флаги AI_*, numeric_only, канонизация имени, sockaddr-семейства
-- [ ] gmtime, localtime, mktime, strftime: разбор TZif из /etc/localtime и переменной TZ, переходы на летнее время из таблицы переходов
-- [ ] getpwnam, getgrnam, getpwuid: парсеры /etc/passwd и /etc/group с фиксированным буфером
-- [ ] posix_spawn поверх clone с execve: file_actions на open, close, dup2
-- [ ] sysconf: страницы, процессоры через sched_getaffinity, лимиты через prlimit64
+- [x] posix-имена в posix: open, read, write, close, lseek, unlink, mkdir, rmdir, rename, dup, dup2 как тонкие обёртки с errno-слотом, waitpid через wait4 с разбором статуса
+- [x] pthread: create, join, detach, self, equal поверх thread; mutex, cond, rwlock с writer-preference и once, barrier на голых футексах; TSD на 32 ключа с деструкторами в поле tsd TlsBlock; attr с detachstate и stacksize; pthread_exit через setjmp в trampoline
+- [x] opendir, readdir, closedir поверх getdents64: Dir с буфером 4 КиБ, telldir и seekdir через d_off, rewinddir; при EINVAL от O_DIRECTORY повторное открытие без флага с проверкой через fstat
+- [x] stdio: FILE с IONBF, IOLBF, IOFBF и раздельными буферами, flockfile, fprintf с довыделением malloc, sprintf, snprintf поверх vsnprintf; fscanf и sscanf с d, u, x, s, c
+- [x] getaddrinfo и getnameinfo поверх dns: AI_PASSIVE, AI_NUMERICHOST, AI_CANONNAME, AI_NUMERICSERV, числовые v4 и v6, localhost из /etc/hosts, DNS как последняя ступень
+- [x] gmtime, localtime, mktime, strftime: TZif v1 и v2 из /etc/localtime, POSIX-TZ строка с правилами M.m.w.d и переходами на летнее время по году момента
+- [x] getpwnam, getgrnam, getpwuid, getgrgid: парсеры /etc/passwd и /etc/group на фиксированных буферах, _at-варианты для тестов
+- [x] posix_spawn: spawn_with_actions поверх fork и execve с file_actions Open, Close, Dup2
+- [x] sysconf: страницы, клок, процессоры через sched_getaffinity, лимиты через prlimit64
 
-Проверка: pthread-тесты libc-test, программа с opendir, readdir, printf, malloc, getaddrinfo на обеих архитектурах, дифф против glibc по списку фазы.
+Проверка фазы: 17 хост-тестов tests/phase6 (retval pthread-потоков, cond с рукопожатием, барьер, TSD, rwlock, opendir с telldir, stdio roundtrip и scanf, getaddrinfo numeric и hosts, TZif-фикстура, POSIX-DST зима и лето, passwd и group по подложенным файлам, sysconf, posix_spawn с dup2 и open), блок t_posix в selftest на обеих архитектурах. Осталось: pthread-тесты libc-test и дифф против glibc по списку фазы.
 
 ## Фаза 7: современные вызовы и libm (0.8.0)
 

@@ -2,6 +2,21 @@
 
 Политика версий: до 1.0 только additive-only, ни одного переименования и смены сигнатур. Семантика ошибок и ABI-контракты системных вызовов не меняются в пределах 0.x.
 
+## 0.7.0
+
+Фаза 6: POSIX и pthread. На kurogane собирается программа с pthread, stdio, каталогами, getaddrinfo, localtime и passwd без сторонней libc.
+
+- pthread: create, join, detach, self, equal поверх thread; retval через PCtx в куче и реестр слотов на 64 записи, pthread_exit через setjmp и longjmp обратно в trampoline. mutex, cond и rwlock с writer-preference на голых футексах, once и barrier поверх той же пары. TSD на 32 ключа с деструкторами в новом поле tsd TlsBlock, деструкторы гоняются при выходе потока. attr-структуры с detachstate и stacksize. Хост-тесты ловили порчу стека воркера: entry-ассемблер x86_64 делал два push и ломал 16-байтное выравнивание для movaps в трамплине, исправлено третьим push.
+- dirent: opendir, readdir, closedir, telldir и seekdir через d_off, rewinddir поверх getdents64 с собственным буфером 4 КиБ и парсингом linux_dirent64 на месте. opendir при EINVAL от O_DIRECTORY повторяет открытие без флага и проверяет каталог через fstat: qemu-user на этой связке ядро+эмулятор возвращает EINVAL на O_DIRECTORY даже для каталогов.
+- stdio: FILE с раздельными буферами чтения 1 КиБ и записи 4 КиБ, режимами IONBF, IOLBF и IOFBF, ungetc, fseek и ftell с учётом не вытолкнутых байтов, feof и ferror. fopen с разбором r, w, a и плюсовых режимов, fdopen, fclose, fflush. flockfile, funlockfile и ftrylockfile на футексе. fprintf поверх vsnprintf с довыделением через malloc для длинных строк, sprintf и snprintf. fscanf со сканером d, u, x, s, c и однобайтовым pushback, sscanf без лишних вызовов.
+- netdb: getaddrinfo с флагами AI_PASSIVE, AI_NUMERICHOST, AI_CANONNAME, AI_NUMERICSERV, разбором числовых адресов v4 и v6, /etc/hosts для localhost, DNS через resolve4 как последняя ступень; getnameinfo с числовым реверсом и реверсом порта по таблице.
+- tzif: парсер TZif v1 и v2 с переходами, ttinfo и аббревиатурами в правильном порядке секций; gmtime по гражданскому алгоритму дней, localtime с кешем зоны, POSIX-TZ строка со именами в угловых скобках, смещениями и правилами M.m.w.d с переходом на летнее время, вычисляемым по году запрошенного момента; mktime доверяет tm_gmtoff, strftime на 16 спецификаторах.
+- pwd: getpwnam, getpwuid, getgrnam, getgrgid с парсерами /etc/passwd и /etc/group на фиксированных буферах и _at-вариантами для тестов.
+- posix: тонкие обёртки open, read, write, close, lseek, unlink, mkdir, rmdir, rename, dup, dup2 с errno-слотом, waitpid, getpid и компания; sysconf для страниц, клока, процессоров через sched_getaffinity и лимитов через prlimit64.
+- process: spawn_with_actions поверх clone и execve с file_actions Open, Close, Dup2, применяемыми в потомке до execve.
+- examples/selftest: блок t_posix из десяти проверок (pthread с retval, mutex, opendir /etc, stdio roundtrip, getaddrinfo numeric, localtime, posix-open, sysconf), pass на обеих архитектурах.
+- tests/phase6: 17 тестов от retval pthread-потоков и барьера до LIFO-порядка atexit, точных строк vsnprintf, POSIX-переходов на летнее время для зимы и лета, парсинга TZif-фикстуры и file_actions posix_spawn через /bin/sh.
+
 ## 0.6.0
 
 Начало фазы 5: рантайм под POSIX-ABI. На kurogane собирается C-программа без сторонней libc.

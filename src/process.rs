@@ -323,3 +323,107 @@ pub fn spawn_wait(spec: &Spawn, scratch: &mut [u8]) -> Result<(i32, i32), Errno>
     let pid = spawn(spec, scratch)? as i32;
     wait4(pid, 0)
 }
+
+pub enum SpawnAction<'a> {
+    Open {
+        fd: i32,
+        path: &'a [u8],
+        flags: i32,
+        mode: u32,
+    },
+    Close(i32),
+    Dup2 {
+        old: i32,
+        new: i32,
+    },
+}
+
+const SPAWN_ACTIONS_MAX: usize = 16;
+
+pub fn spawn_with_actions(
+    spec: &Spawn,
+    actions: &[SpawnAction],
+    scratch: &mut [u8],
+) -> Result<u32, Errno> {
+    if spec.path.is_empty() {
+        return Err(crate::errno::EINVAL);
+    }
+    if spec.args.len() > SPAWN_MAX_EXTRA || spec.envs.len() > SPAWN_MAX_EXTRA {
+        return Err(crate::errno::EINVAL);
+    }
+    if actions.len() > SPAWN_ACTIONS_MAX {
+        return Err(crate::errno::EINVAL);
+    }
+    let mut n = 0usize;
+    let path_off = put_str(scratch, &mut n, spec.path)?;
+    let mut arg_off = [0usize; SPAWN_MAX_EXTRA];
+    for (i, a) in spec.args.iter().enumerate() {
+        arg_off[i] = put_str(scratch, &mut n, a)?;
+    }
+    let mut env_off = [0usize; SPAWN_MAX_EXTRA];
+    for (i, e) in spec.envs.iter().enumerate() {
+        env_off[i] = put_str(scratch, &mut n, e)?;
+    }
+    let mut act_off = [0usize; SPAWN_ACTIONS_MAX];
+    for (i, a) in actions.iter().enumerate() {
+        if let SpawnAction::Open { path, .. } = a {
+            act_off[i] = put_str(scratch, &mut n, path)?;
+        }
+    }
+    let base = scratch.as_ptr() as usize;
+    let mut argv = [0usize; SPAWN_MAX_EXTRA + 2];
+    argv[0] = base + path_off;
+    for i in 0..spec.args.len() {
+        argv[i + 1] = base + arg_off[i];
+    }
+    argv[spec.args.len() + 1] = 0;
+    let mut envp = [0usize; SPAWN_MAX_EXTRA + 1];
+    for i in 0..spec.envs.len() {
+        envp[i] = base + env_off[i];
+    }
+    envp[spec.envs.len()] = 0;
+    let pid = unsafe { fork()? };
+    if pid == 0 {
+        for (i, a) in actions.iter().enumerate() {
+            let _ = i;
+            match a {
+                SpawnAction::Open {
+                    fd,
+                    path,
+                    flags,
+                    mode,
+                } => {
+                    let path_nul = &scratch[act_off[i]..act_off[i] + path.len() + 1];
+                    let opened = match crate::io::open(path_nul, *flags, *mode) {
+                        Ok(v) => v.0,
+                        Err(_) => exit(126),
+                    };
+                    if opened != *fd {
+                        let _ = crate::io::dup2(crate::io::Fd(opened), crate::io::Fd(*fd));
+                        let _ = crate::io::close(crate::io::Fd(opened));
+                    }
+                }
+                SpawnAction::Close(fd) => {
+                    let _ = crate::io::close(crate::io::Fd(*fd));
+                }
+                SpawnAction::Dup2 { old, new } => {
+                    let _ = crate::io::dup2(crate::io::Fd(*old), crate::io::Fd(*new));
+                }
+            }
+        }
+        let path_nul = &scratch[path_off..path_off + spec.path.len() + 1];
+        let argv_ptrs: [*const u8; SPAWN_MAX_EXTRA + 2] =
+            core::array::from_fn(|i| argv[i] as *const u8);
+        let envp_ptrs: [*const u8; SPAWN_MAX_EXTRA + 1] =
+            core::array::from_fn(|i| envp[i] as *const u8);
+        let _ = unsafe {
+            execve(
+                path_nul,
+                &argv_ptrs[..spec.args.len() + 2],
+                &envp_ptrs[..spec.envs.len() + 1],
+            )
+        };
+        exit(SPAWN_EXIT_EXEC_FAIL);
+    }
+    Ok(pid)
+}

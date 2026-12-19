@@ -2,15 +2,21 @@
 #![no_main]
 
 use kurogane::cstr;
+use kurogane::dirent;
 use kurogane::errno;
 use kurogane::io::{self, Fd};
 use kurogane::jmp;
 use kurogane::mem;
 use kurogane::net;
+use kurogane::netdb;
 use kurogane::netlink;
 use kurogane::path;
+use kurogane::posix;
 use kurogane::process;
+use kurogane::pthread;
+use kurogane::stdio;
 use kurogane::thread::{self, Thread};
+use kurogane::tzif;
 
 fn w(s: &[u8]) {
     let _ = io::write_all(Fd(2), s);
@@ -135,6 +141,117 @@ extern "C" fn cmp_i32(a: *const u8, b: *const u8) -> i32 {
     let x = unsafe { core::ptr::read_unaligned(a as *const i32) };
     let y = unsafe { core::ptr::read_unaligned(b as *const i32) };
     x - y
+}
+
+fn t_posix() {
+    let t = pthread::create(None, pt_worker, core::ptr::null_mut()).unwrap();
+    let mut ret = 0usize;
+    pthread::join(t, Some(&mut ret)).unwrap();
+    check(b"pthread", ret == 21);
+
+    let mut m = pthread::PthreadMutexT::new();
+    pthread::mutex_init(&m);
+    pthread::mutex_lock(&m);
+    check(b"pthread-mutex", pthread::mutex_trylock(&m) != 0);
+    pthread::mutex_unlock(&m);
+    check(b"pthread-mutex2", pthread::mutex_trylock(&m) == 0);
+    pthread::mutex_unlock(&m);
+
+    let probe = kurogane::io::open(
+        b"/etc\0",
+        kurogane::io::O_RDONLY | kurogane::io::O_DIRECTORY,
+        0,
+    );
+    let probe2 = kurogane::io::open(b"/etc\0", kurogane::io::O_RDONLY, 0);
+    if let Ok(p2) = probe2 {
+        let _ = kurogane::io::close(p2);
+    }
+    let mut d = match dirent::opendir(b"/etc") {
+        Ok(d) => d,
+        Err(e) => {
+            unsafe {
+                RESULTS += 1;
+            }
+            report(
+                b"opendir",
+                false,
+                e.0 * 100
+                    + match probe {
+                        Ok(_) => 7,
+                        Err(pe) => pe.0,
+                    },
+            );
+            return;
+        }
+    };
+    let mut seen = false;
+    let mut n = 0;
+    while n < 1024 {
+        match d.readdir().unwrap() {
+            Some(ent) => {
+                n += 1;
+                if ent.name() == b"hostname" || ent.name() == b"passwd" {
+                    seen = true;
+                }
+            }
+            None => break,
+        }
+    }
+    let _ = dirent::closedir(d);
+    if !seen {
+        unsafe {
+            RESULTS += 1;
+        }
+        report(b"opendir", false, 2u32);
+        return;
+    }
+    if n < 2 {
+        unsafe {
+            RESULTS += 1;
+        }
+        report(b"opendir", false, 3u32);
+        return;
+    }
+    check(b"opendir", true);
+
+    let mut f = match stdio::fopen(b"/tmp/kg-selftest", b"w") {
+        Ok(f) => f,
+        Err(_) => {
+            check(b"stdio", false);
+            return;
+        }
+    };
+    let w = stdio::fprintf(&mut f, b"x=%d\n", &[fmt::FmtArg::I(7)]);
+    stdio::fclose(f);
+    let mut f = stdio::fopen(b"/tmp/kg-selftest", b"r").unwrap();
+    let mut line = [0u8; 16];
+    let n = f.fgets(&mut line).unwrap_or(0);
+    stdio::fclose(f);
+    stdio::remove(b"/tmp/kg-selftest");
+    check(b"stdio", w == 4 && &line[..n] == b"x=7\n");
+
+    let list = netdb::getaddrinfo(b"127.0.0.1", b"80", None).unwrap();
+    check(
+        b"getaddrinfo",
+        list.n >= 1 && list.items[0].v4 == 0x7f00_0001,
+    );
+
+    tzif::set_tz_str(b"UTC0");
+    let tm = tzif::localtime(0);
+    check(b"localtime", tm.year == 70 && tm.gmtoff == 0);
+
+    let fd = posix::open(b"/etc\0", 0, 0);
+    let ok = fd >= 0;
+    if ok {
+        posix::close(fd);
+    }
+    check(b"posix-open", ok);
+
+    check(b"sysconf", posix::sysconf(posix::SC_PAGESIZE) >= 4096);
+}
+
+extern "C" fn pt_worker(_arg: *mut u8) -> *mut u8 {
+    21usize as *mut u8
 }
 
 #[panic_handler]
@@ -364,6 +481,7 @@ use kurogane::fmt;
 pub extern "C" fn _start() {
     t_fmt();
     t_runtime();
+    t_posix();
     t_inet();
     t_path();
     t_dirent();

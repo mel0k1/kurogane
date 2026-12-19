@@ -248,6 +248,7 @@ pub struct TlsBlock {
     pub magic: usize,
     pub errno: i32,
     pub pad: u32,
+    pub tsd: [usize; 32],
 }
 
 impl core::default::Default for TlsBlock {
@@ -263,6 +264,7 @@ impl TlsBlock {
             magic: 0,
             errno: 0,
             pad: 0,
+            tsd: [0; 32],
         }
     }
 
@@ -272,6 +274,7 @@ impl TlsBlock {
             magic: TLS_MAGIC,
             errno: 0,
             pad: 0,
+            tsd: [0; 32],
         }
     }
 }

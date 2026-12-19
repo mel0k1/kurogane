@@ -110,3 +110,10 @@ pub fn gettimeofday() -> Result<Timeval, Errno> {
     let ret = unsafe { sys::syscall2(nr::GETTIMEOFDAY, &mut tv as *mut Timeval as usize, 0) };
     sys::cvt(ret).map(|_| tv)
 }
+
+pub fn now_secs() -> i64 {
+    match clock_gettime(CLOCK_REALTIME) {
+        Ok(ts) => ts.sec,
+        Err(_) => 0,
+    }
+}

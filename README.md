@@ -189,7 +189,7 @@ qemu-aarch64-static ./target/aarch64-unknown-none/release/examples/selftest
 
 ## Состояние и планы
 
-Текущая версия 0.6.0. Фаза 5 стартовала: malloc, TLS с errno-слотом, setjmp и longjmp, atexit и abort, vsnprintf-ядро, qsort и str-семейство — на kurogane собирается C-программа без сторонней libc. Путь до полноценной libc описан в [ROADMAP.md](ROADMAP.md) фазами 5-8: рантайм с аллокатором и TLS, POSIX и pthread, современные вызовы и libm, прослойка совместимости с glibc. Прослойка работает в двух режимах: relink для пересборки приложений Silex и pretend в виде libc.so.6 с версионными символами для запуска собранных против glibc бинарей. До 1.0 API меняется только в сторону добавления.
+Текущая версия 0.7.0. Фаза 6 закрыта: pthread (потоки, мьютексы, cond, rwlock, once, barrier, TSD), opendir и readdir, stdio с fprintf и fscanf, getaddrinfo и getnameinfo, localtime с TZif и POSIX-TZ, passwd и group, posix_spawn с file_actions, sysconf. Фаза 5: malloc, TLS с errno-слотом, setjmp и longjmp, atexit и abort, vsnprintf-ядро, qsort и str-семейство — на kurogane собирается C-программа без сторонней libc. Путь до полноценной libc описан в [ROADMAP.md](ROADMAP.md) фазами 5-8: рантайм с аллокатором и TLS, POSIX и pthread, современные вызовы и libm, прослойка совместимости с glibc. Прослойка работает в двух режимах: relink для пересборки приложений Silex и pretend в виде libc.so.6 с версионными символами для запуска собранных против glibc бинарей. До 1.0 API меняется только в сторону добавления.
 
 ## Связь с Silex
 

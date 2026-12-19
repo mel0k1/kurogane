@@ -36,6 +36,7 @@ core::arch::global_asm!(
     "__kurogane_thread_entry:",
     "push rbx",
     "push r14",
+    "push rax",
     "mov rbx, rdi",
     "movzx r14d, byte ptr [rbx + 28]",
     "mov r15, [rbx + 32]",
@@ -409,6 +410,10 @@ impl Thread {
 
     pub fn tid(&self) -> i32 {
         unsafe { (*self.ctx).tid.load(Ordering::Acquire) }
+    }
+
+    pub fn ctx_ptr(&self) -> *mut ThreadCtx {
+        self.ctx
     }
 
     pub fn detach(self) {
